@@ -582,10 +582,16 @@ export function DealbreakerFields({ draft, update, errors, variant = "onboarding
             onClick={() => setExpanded(!expanded)}
             className="inline-flex min-h-11 items-center gap-2 text-[0.9375rem] font-medium text-accent"
           >
-            <span aria-hidden="true" className="w-3 font-mono">
-              {expanded ? "−" : "+"}
+            {/* The name stays the visible text (WCAG 2.5.3); aria-expanded carries the state,
+                and the chevron shows it: ▸ closed, turned to ▾ when open. */}
+            <span
+              aria-hidden="true"
+              data-testid="more-chevron"
+              className={`inline-block w-3 motion-safe:transition-transform ${expanded ? "rotate-90" : ""}`}
+            >
+              ▸
             </span>
-            {expanded ? "Fewer dealbreakers" : `More dealbreakers (${more.length})`}
+            More dealbreakers ({more.length})
           </button>
           <ul id={moreId} hidden={!expanded} className="border-b border-rule">
             {more.map((kind) => (

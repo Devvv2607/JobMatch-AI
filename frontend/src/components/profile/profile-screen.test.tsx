@@ -41,6 +41,14 @@ function stored() {
 
 const section = (name: string) => screen.getByRole("region", { name });
 
+/** Open "More dealbreakers", checking it was closed before and is open after. */
+async function openMore(user: ReturnType<typeof userEvent.setup>) {
+  const button = screen.getByRole("button", { name: /^More dealbreakers \(\d+\)$/ });
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  await user.click(button);
+  expect(button).toHaveAttribute("aria-expanded", "true");
+}
+
 describe("Profile page", () => {
   it("shows the saved profile by section, with the storage note", () => {
     setup();
@@ -75,7 +83,7 @@ describe("Profile page", () => {
     await user.click(screen.getByRole("button", { name: "Edit dealbreakers" }));
     const [eligibilityStrict] = screen.getAllByRole("switch", { name: "Strict" });
     await user.click(eligibilityStrict!);
-    await user.click(screen.getByRole("button", { name: /(More|Fewer) dealbreakers/ }));
+    await openMore(user);
     await user.click(screen.getByRole("switch", { name: "Employment type" }));
     await user.click(screen.getByRole("checkbox", { name: "Full-time" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -106,7 +114,7 @@ describe("Profile page", () => {
     const form = screen.getByRole("form", { name: "Edit dealbreakers" });
     const visible = within(form).getAllByRole("switch").filter((s) => s.id.endsWith("-on"));
     expect(visible.map((s) => s.id)).toEqual(["pf-work_eligibility-on", "pf-posted_within_days-on"]);
-    const button = screen.getByRole("button", { name: /(More|Fewer) dealbreakers/ });
+    const button = screen.getByRole("button", { name: /^More dealbreakers \(\d+\)$/ });
     expect(button).toHaveTextContent("More dealbreakers (10)");
     expect(button).toHaveAttribute("aria-expanded", "false");
     // Turning one off doesn't move it out of view while editing.
@@ -134,7 +142,7 @@ describe("Profile page", () => {
     first.unmount();
     // A rule that is off sits under "More": the list opens and its switch takes focus.
     render(<Profile editRule="location" />);
-    expect(screen.getByRole("button", { name: /(More|Fewer) dealbreakers/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: /^More dealbreakers \(\d+\)$/ })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("switch", { name: "Places" })).toHaveFocus();
   });
 
@@ -145,7 +153,7 @@ describe("Profile page", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(router.replace).toHaveBeenCalledWith("/profile");
     await user.click(screen.getByRole("button", { name: "Edit dealbreakers" }));
-    expect(screen.getByRole("button", { name: /(More|Fewer) dealbreakers/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: /^More dealbreakers \(\d+\)$/ })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("lists problems in the order the dealbreakers appear, under an h3", async () => {
@@ -154,7 +162,7 @@ describe("Profile page", () => {
     const days = screen.getByRole("textbox", { name: "Posted in the last" });
     await user.clear(days);
     await user.type(days, "0");
-    await user.click(screen.getByRole("button", { name: /(More|Fewer) dealbreakers/ }));
+    await openMore(user);
     await user.click(screen.getByRole("switch", { name: "Places" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
     const summary = screen.getByRole("group", { name: "2 things need fixing" });
@@ -298,7 +306,7 @@ describe("Profile page", () => {
     for (const name of ["skills", "level and experience", "where and how you work", "dealbreakers"]) {
       await user.click(screen.getByRole("button", { name: `Edit ${name}` }));
       if (name === "dealbreakers") {
-        await user.click(screen.getByRole("button", { name: /(More|Fewer) dealbreakers/ }));
+        await openMore(user);
         for (const toggle of screen.getAllByRole("switch").filter((s) => s.getAttribute("aria-checked") === "false"))
           await user.click(toggle);
       }

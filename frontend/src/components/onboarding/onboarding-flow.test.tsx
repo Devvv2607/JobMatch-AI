@@ -24,7 +24,7 @@ function stored() {
 }
 
 const heading = () => screen.getByRole("heading", { level: 1 });
-const more = () => screen.getByRole("button", { name: /(More|Fewer) dealbreakers/ });
+const more = () => screen.getByRole("button", { name: /^More dealbreakers \(\d+\)$/ });
 const next = () => screen.getByRole("button", { name: "Next" });
 
 describe("Onboarding", () => {
@@ -185,7 +185,10 @@ describe("Onboarding", () => {
     expect(button).toHaveAttribute("aria-expanded", "false");
     await user.click(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
-    expect(button).toHaveTextContent("Fewer dealbreakers");
+    // Same visible name open or closed; the state is aria-expanded, and the chevron turns.
+    expect(button).toHaveAccessibleName("More dealbreakers (8)");
+    expect(within(button).getByTestId("more-chevron")).toHaveClass("rotate-90");
+    expect(within(button).getByTestId("more-chevron")).toHaveAttribute("aria-hidden", "true");
     expect(screen.getAllByRole("switch")).toHaveLength(12);
     await expectNoAxeViolations(container);
     // Keyboard: Enter closes it again.
