@@ -216,6 +216,43 @@ describe("Onboarding", () => {
     expect(screen.getByRole("combobox", { name: "Companies" })).toHaveFocus();
   });
 
+  it("keeps 'More' open while an error inside it is fixed, and its button still works", async () => {
+    const { user } = setup();
+    for (let i = 0; i < 3; i++) await user.click(screen.getByRole("button", { name: "Skip this step" }));
+    await user.click(more());
+    await user.click(screen.getByRole("switch", { name: "Companies to avoid" }));
+    await user.click(more());
+    await user.click(screen.getByRole("button", { name: "Finish" }));
+    const summary = screen.getByRole("group", { name: "1 thing needs fixing" });
+    await user.click(within(summary).getByRole("link", { name: /^Companies to avoid/ }));
+    const companies = screen.getByRole("combobox", { name: "Companies" });
+    await user.type(companies, "Initech{Enter}");
+    // The error is gone, but the list stays open and focus stays in the field.
+    expect(screen.queryByText("Add at least one company, or turn this off.")).toBeNull();
+    expect(more()).toHaveAttribute("aria-expanded", "true");
+    expect(companies).toHaveFocus();
+    // The summary empties out entirely, leaving no box behind.
+    expect(screen.queryByRole("group", { name: /needs? fixing/ })).toBeNull();
+    // And the button closes it.
+    await user.click(more());
+    expect(more()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("work eligibility follows the first country until a different one is picked there", async () => {
+    const { user } = setup();
+    for (let i = 0; i < 3; i++) await user.click(screen.getByRole("button", { name: "Skip this step" }));
+    const countries = screen.getByRole("combobox", { name: "Countries you’d work in" });
+    await user.type(countries, "Germany{Enter}");
+    await user.click(screen.getByRole("button", { name: "Remove Germany" }));
+    await user.type(countries, "India{Enter}");
+    await user.type(countries, "Germany{Enter}");
+    await user.click(screen.getByRole("switch", { name: "Where I can legally work" }));
+    expect(screen.getByRole("combobox", { name: "Country" })).toHaveValue("IN");
+    // Removing the first of two moves it to the new first.
+    await user.click(screen.getByRole("button", { name: "Remove India" }));
+    expect(screen.getByRole("combobox", { name: "Country" })).toHaveValue("DE");
+  });
+
   it("every step can be skipped", async () => {
     const { user } = setup();
     for (const n of [1, 2, 3]) {

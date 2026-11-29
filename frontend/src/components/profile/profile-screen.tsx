@@ -33,6 +33,7 @@ import {
   ResumeField,
   SkillsFields,
   WhereFields,
+  dealbreakerOrder,
   fieldId,
   summaryItems,
   type FieldsProps,
@@ -195,6 +196,13 @@ function ruleFocusId(kind: RuleKind, draft: ProfileDraft): string {
   return draft.rules[kind].on && hasValue ? fieldId(kind) : fieldId(`${kind}-on`);
 }
 
+/** Summary lines in page order: for dealbreakers, the order the list shows them in. */
+function summaryOrder(section: Section, baseline: ProfileDraft): readonly string[] {
+  if (section !== "dealbreakers") return SECTION_FIELDS[section];
+  const { shown, more } = dealbreakerOrder(baseline, "profile");
+  return [...shown, ...more];
+}
+
 function ProfileSections({ stored, editRule }: { stored: StoredProfile; editRule?: RuleKind }) {
   const router = useRouter();
   // Opened from a ruled-out job's "Edit this dealbreaker": start with that rule in edit mode.
@@ -202,6 +210,9 @@ function ProfileSections({ stored, editRule }: { stored: StoredProfile; editRule
   const [draft, setDraft] = useState<ProfileDraft>(() => draftFromStored(stored));
   const [errors, setErrors] = useState<Errors>({});
   const [summaryAttempt, setSummaryAttempt] = useState(0);
+  // The ruled-out list's "Edit this dealbreaker" link, used once: after Save or Cancel the
+  // URL loses ?edit, so a reload or Back doesn't reopen the editor.
+  const [deepLink, setDeepLink] = useState<RuleKind | undefined>(editRule);
   const [saved, setSaved] = useState<Section | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -261,6 +272,10 @@ function ProfileSections({ stored, editRule }: { stored: StoredProfile; editRule
     setEditing(null);
     setErrors({});
     setSummaryAttempt(0);
+    if (deepLink) {
+      setDeepLink(undefined);
+      router.replace("/profile");
+    }
     focusAfter.current = `edit-${section}`;
   }
 
@@ -350,16 +365,19 @@ function ProfileSections({ stored, editRule }: { stored: StoredProfile; editRule
             {isEditing ? (
               <form noValidate onSubmit={(e) => save(e, id)} aria-label={`Edit ${title.toLowerCase()}`} className="mt-4">
                 {summaryAttempt > 0 && (
-                  <div className="mb-6">
-                    <ErrorSummary items={summaryItems(errors, SECTION_FIELDS[id])} attempt={summaryAttempt} />
-                  </div>
+                  <ErrorSummary
+                    className="mb-6"
+                    level={3}
+                    items={summaryItems(errors, summaryOrder(id, baseline))}
+                    attempt={summaryAttempt}
+                  />
                 )}
                 <Fields
                   draft={draft}
                   update={update}
                   errors={errors}
                   variant="profile"
-                  reveal={id === "dealbreakers" ? editRule : undefined}
+                  reveal={id === "dealbreakers" ? deepLink : undefined}
                 />
                 {saveFailed && (
                   <p role="alert" className="mt-4 text-sm text-danger">

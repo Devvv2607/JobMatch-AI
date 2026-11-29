@@ -567,6 +567,9 @@ type ErrorSummaryProps = {
   items: { id: string; label: string; message: string }[];
   /** Bumped on every failed Finish or Save, so focus moves here each time. */
   attempt: number;
+  /** h2 at the top of a page, h3 inside a section that has its own h2. */
+  level?: 2 | 3;
+  className?: string;
 };
 
 /**
@@ -574,7 +577,8 @@ type ErrorSummaryProps = {
  * when shown (and on every new failed attempt), so screen readers hear the count first;
  * the inline errors stay beside each field.
  */
-export function ErrorSummary({ items, attempt }: ErrorSummaryProps) {
+export function ErrorSummary({ items, attempt, level = 2, className = "" }: ErrorSummaryProps) {
+  const Heading = level === 2 ? "h2" : "h3";
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -585,12 +589,13 @@ export function ErrorSummary({ items, attempt }: ErrorSummaryProps) {
     <div
       ref={ref}
       tabIndex={-1}
+      role="group"
       aria-labelledby={titleId}
-      className="rounded-md border border-danger/40 bg-danger-bg px-5 py-4 outline-none focus-visible:outline-2 focus-visible:outline-danger"
+      className={`rounded-md border border-danger/40 bg-danger-bg px-5 py-4 outline-none focus-visible:outline-2 focus-visible:outline-danger ${className}`}
     >
-      <h2 id={titleId} className="font-serif text-xl font-medium">
+      <Heading id={titleId} className="font-serif text-xl font-medium">
         {items.length === 1 ? "1 thing needs fixing" : `${items.length} things need fixing`}
-      </h2>
+      </Heading>
       <ul className="mt-2 space-y-1 text-[0.9375rem]">
         {items.map((item) => (
           <li key={item.id}>

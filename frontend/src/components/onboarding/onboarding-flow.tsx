@@ -198,12 +198,11 @@ export function OnboardingFlow({ state }: { state: ProfileState }) {
         )}
 
         {summaryAttempt > 0 && (
-          <div className="mt-6">
-            <ErrorSummary
-              items={summaryItems(errors, STEPS[step]!.sections.flatMap((sec) => SECTION_FIELDS[sec]))}
-              attempt={summaryAttempt}
-            />
-          </div>
+          <ErrorSummary
+            className="mt-6"
+            items={summaryItems(errors, STEPS[step]!.sections.flatMap((sec) => SECTION_FIELDS[sec]))}
+            attempt={summaryAttempt}
+          />
         )}
         {saveFailed && (
           <div role="alert" className="mt-6 rounded-md border border-danger/40 bg-danger-bg px-4 py-3 text-sm">

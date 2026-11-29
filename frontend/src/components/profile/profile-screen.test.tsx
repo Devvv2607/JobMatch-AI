@@ -138,6 +138,35 @@ describe("Profile page", () => {
     expect(screen.getByRole("switch", { name: "Places" })).toHaveFocus();
   });
 
+  it("uses the edit link once: Save drops ?edit from the URL, and a later edit doesn't force 'More' open", async () => {
+    writeProfile(SAVED);
+    const user = userEvent.setup();
+    render(<Profile editRule="location" />);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(router.replace).toHaveBeenCalledWith("/profile");
+    await user.click(screen.getByRole("button", { name: "Edit dealbreakers" }));
+    expect(screen.getByRole("button", { name: /More dealbreakers/ })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("lists problems in the order the dealbreakers appear, under an h3", async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: "Edit dealbreakers" }));
+    const days = screen.getByRole("textbox", { name: "Posted in the last" });
+    await user.clear(days);
+    await user.type(days, "0");
+    await user.click(screen.getByRole("button", { name: /More dealbreakers/ }));
+    await user.click(screen.getByRole("switch", { name: "Places" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    const summary = screen.getByRole("group", { name: "2 things need fixing" });
+    expect(summary).toHaveFocus();
+    expect(within(summary).getByRole("heading", { level: 3 })).toBeInTheDocument();
+    // Posting age is above "More" on this profile, Places is in it.
+    expect(within(summary).getAllByRole("link").map((a) => a.textContent?.split(":")[0])).toEqual([
+      "Posting age",
+      "Places",
+    ]);
+  });
+
   it("ignores an edit link for a rule it doesn't know", () => {
     writeProfile(SAVED);
     render(<Profile editRule="not_a_rule" />);

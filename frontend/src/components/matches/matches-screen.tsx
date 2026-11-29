@@ -323,10 +323,14 @@ function ErrorState({ error, onRetry }: { error: ApiError; onRetry: () => void }
     title = "Too many searches in a short time";
     body = `Wait ${error.retryAfterS ?? RATE_LIMIT_WAIT_S} seconds, then try again.`;
   }
+  // The alert holds the message only; the actions (and the countdown's own polite live
+  // line) sit outside it, so the two announcements don't compete.
   return (
-    <section role="alert" className="rounded-md border border-danger/40 bg-danger-bg px-5 py-6">
-      <h2 className="font-serif text-2xl font-medium">{title}</h2>
-      <p className="mt-2 max-w-prose text-[0.9375rem]">{body}</p>
+    <section className="rounded-md border border-danger/40 bg-danger-bg px-5 py-6">
+      <div role="alert">
+        <h2 className="font-serif text-2xl font-medium">{title}</h2>
+        <p className="mt-2 max-w-prose text-[0.9375rem]">{body}</p>
+      </div>
       <div className="mt-5">
         {error.status === 401 ? (
           <Link

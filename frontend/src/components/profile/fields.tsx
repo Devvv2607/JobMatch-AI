@@ -209,10 +209,13 @@ export function WhereFields({ draft, update, errors }: FieldsProps) {
           update((d) => ({
             ...d,
             countries,
-            // Prefill "Where I can legally work" from the first country, until one is chosen there.
-            rules: d.rules.work_eligibility.country
-              ? d.rules
-              : { ...d.rules, work_eligibility: { ...d.rules.work_eligibility, country: countries[0] ?? "" } },
+            // "Where I can legally work" follows the first country until the user picks a
+            // different one there: it is updated only while it is empty or still equals
+            // the previous first country.
+            rules:
+              d.rules.work_eligibility.country === "" || d.rules.work_eligibility.country === (d.countries[0] ?? "")
+                ? { ...d.rules, work_eligibility: { ...d.rules.work_eligibility, country: countries[0] ?? "" } }
+                : d.rules,
           }))
         }
         suggest={suggestCountries}
@@ -527,22 +530,37 @@ function RuleControl({ kind, draft, setRule, error }: RuleProps) {
 /** The four dealbreakers most people need, shown first in onboarding. */
 export const PRIMARY_RULES: readonly RuleKind[] = ["work_eligibility", "location", "workplace", "min_salary_usd"];
 
+/**
+ * Which dealbreakers sit above "More", and which below, for a draft as it was when the
+ * list first rendered. Onboarding: the four main ones. Profile: the ones that are on
+ * (or the four main ones if none is). Both lists keep RULE_KINDS order.
+ */
+export function dealbreakerOrder(
+  draft: ProfileDraft,
+  variant: "onboarding" | "profile" = "onboarding",
+): { shown: RuleKind[]; more: RuleKind[] } {
+  const on = RULE_KINDS.filter((k) => draft.rules[k].on);
+  const top = variant === "profile" && on.length > 0 ? on : PRIMARY_RULES;
+  return { shown: RULE_KINDS.filter((k) => top.includes(k)), more: RULE_KINDS.filter((k) => !top.includes(k)) };
+}
+
 export function DealbreakerFields({ draft, update, errors, variant = "onboarding", reveal }: FieldsProps) {
   const setRule = <K extends RuleKind>(kind: K, patch: Partial<RuleDrafts[K]>) =>
     update((d) => ({ ...d, rules: { ...d.rules, [kind]: { ...d.rules[kind], ...patch } } }));
-  // Which rules sit above "More" is fixed when the list first renders, so a rule never
-  // jumps between the two lists while it is being switched on or off.
-  const [shown] = useState<readonly RuleKind[]>(() => {
-    if (variant === "onboarding") return PRIMARY_RULES;
-    const on = RULE_KINDS.filter((k) => draft.rules[k].on);
-    return on.length > 0 ? on : PRIMARY_RULES;
-  });
-  const more = RULE_KINDS.filter((k) => !shown.includes(k));
-  const [open, setOpen] = useState(
+  // Fixed when the list first renders, so a rule never jumps between the two lists while
+  // it is being switched on or off.
+  const [{ shown, more }] = useState(() => dealbreakerOrder(draft, variant));
+  const [expanded, setExpanded] = useState(
     () => more.some((k) => draft.rules[k].on && variant === "onboarding") || (!!reveal && more.includes(reveal)),
   );
-  // An error in a hidden rule opens the list, so the summary's links can reach it.
-  const expanded = open || more.some((k) => errors[k]);
+  // An error in a hidden rule opens the list (so the summary's links can reach it), and
+  // it stays open while that error is fixed: closing it is the user's choice.
+  const hiddenError = more.some((k) => errors[k]);
+  const [prevHiddenError, setPrevHiddenError] = useState(hiddenError);
+  if (hiddenError !== prevHiddenError) {
+    setPrevHiddenError(hiddenError);
+    if (hiddenError) setExpanded(true);
+  }
   const moreId = useId();
   return (
     <div>
@@ -551,7 +569,7 @@ export function DealbreakerFields({ draft, update, errors, variant = "onboarding
         check”, unless you make the rule strict.
       </p>
       <ul className="mt-4 border-b border-rule">
-        {RULE_KINDS.filter((k) => shown.includes(k)).map((kind) => (
+        {shown.map((kind) => (
           <RuleControl key={kind} kind={kind} draft={draft} setRule={setRule} error={errors[kind]} />
         ))}
       </ul>
@@ -561,7 +579,7 @@ export function DealbreakerFields({ draft, update, errors, variant = "onboarding
             type="button"
             aria-expanded={expanded}
             aria-controls={moreId}
-            onClick={() => setOpen(!expanded)}
+            onClick={() => setExpanded(!expanded)}
             className="inline-flex min-h-11 items-center gap-2 text-[0.9375rem] font-medium text-accent"
           >
             <span aria-hidden="true" className="w-3 font-mono">

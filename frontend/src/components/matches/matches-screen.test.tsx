@@ -54,7 +54,9 @@ describe("MatchesScreen with test data", () => {
     const { container } = renderScenario(scenario);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByRole("heading", { name: heading })).toBeInTheDocument();
-    expect(within(alert).getByText(action)).toBeInTheDocument();
+    // The action sits beside the alert (same box), not inside the announced region.
+    expect(within(alert).queryByText(action)).toBeNull();
+    expect(within(alert.parentElement!).getByText(action)).toBeInTheDocument();
     await expectNoAxeViolations(container);
   });
 
@@ -97,7 +99,7 @@ describe("MatchesScreen with test data", () => {
       renderScenario("error-rate-limit");
       const alert = await screen.findByRole("alert");
       expect(within(alert).getByText("Wait 30 seconds, then try again.")).toBeInTheDocument();
-      const button = within(alert).getByRole("button", { name: "Try again" });
+      const button = within(alert.parentElement!).getByRole("button", { name: "Try again" });
       expect(button).toBeDisabled();
       expect(button).toHaveTextContent("Try again in 30s");
       await act(async () => {
