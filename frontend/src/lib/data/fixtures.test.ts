@@ -92,6 +92,18 @@ describe("test data stays within what the API accepts", () => {
     expect(stale.response.ruled_out.flatMap((r) => r.rules).some((b) => b.kind === "posted_within_days")).toBe(false);
   });
 
+  it("the places dealbreaker names real places, and every match is in one of them", () => {
+    const rule = FIXTURE_RULES.find((r) => r.kind === "location");
+    const places = rule?.kind === "location" ? rule.places : [];
+    expect(places).toEqual(["India", "Bengaluru"]);
+    expect(places.map((p) => p.toLowerCase())).not.toContain("remote");
+    for (const { job } of data.response.results)
+      expect(places.some((p) => job.location.toLowerCase().includes(p.toLowerCase())), job.location).toBe(true);
+    // Postings outside them are ruled out with that rule.
+    const outside = data.response.ruled_out.filter((r) => !places.some((p) => r.job.location.includes(p)));
+    for (const r of outside) expect(r.rules.map((b) => b.kind)).toContain("location");
+  });
+
   it("no match breaks the posted-within rule; the stale one is 11 months old", () => {
     const rule = FIXTURE_RULES.find((r) => r.kind === "posted_within_days");
     expect(rule).toMatchObject({ days: 365 });

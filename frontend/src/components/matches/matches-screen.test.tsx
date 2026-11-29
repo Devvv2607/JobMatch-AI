@@ -78,10 +78,9 @@ describe("MatchesScreen with test data", () => {
     await screen.findByRole("region", { name: "5 matches" });
     const level = screen.getByRole("link", { name: "Edit this dealbreaker: Level" });
     expect(level).toHaveAttribute("href", "/profile?edit=seniority");
-    expect(screen.getByRole("link", { name: "Edit this dealbreaker: Places" })).toHaveAttribute(
-      "href",
-      "/profile?edit=location",
-    );
+    const places = screen.getAllByRole("link", { name: "Edit this dealbreaker: Places" });
+    expect(places).toHaveLength(2);
+    for (const link of places) expect(link).toHaveAttribute("href", "/profile?edit=location");
     expect(screen.getByRole("link", { name: "Edit this dealbreaker: No freelance or gig work" })).toBeInTheDocument();
   });
 

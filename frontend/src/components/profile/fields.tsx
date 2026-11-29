@@ -585,7 +585,7 @@ export function DealbreakerFields({ draft, update, errors, variant = "onboarding
             <span aria-hidden="true" className="w-3 font-mono">
               {expanded ? "−" : "+"}
             </span>
-            More dealbreakers ({more.length})
+            {expanded ? "Fewer dealbreakers" : `More dealbreakers (${more.length})`}
           </button>
           <ul id={moreId} hidden={!expanded} className="border-b border-rule">
             {more.map((kind) => (

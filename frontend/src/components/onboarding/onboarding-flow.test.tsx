@@ -24,7 +24,7 @@ function stored() {
 }
 
 const heading = () => screen.getByRole("heading", { level: 1 });
-const more = () => screen.getByRole("button", { name: /More dealbreakers/ });
+const more = () => screen.getByRole("button", { name: /(More|Fewer) dealbreakers/ });
 const next = () => screen.getByRole("button", { name: "Next" });
 
 describe("Onboarding", () => {
@@ -185,6 +185,7 @@ describe("Onboarding", () => {
     expect(button).toHaveAttribute("aria-expanded", "false");
     await user.click(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(button).toHaveTextContent("Fewer dealbreakers");
     expect(screen.getAllByRole("switch")).toHaveLength(12);
     await expectNoAxeViolations(container);
     // Keyboard: Enter closes it again.

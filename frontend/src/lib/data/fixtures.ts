@@ -38,7 +38,7 @@ export const FIXTURE_PROFILE: SearchProfile = {
 
 export const FIXTURE_RULES: DealbreakerRule[] = [
   { kind: "work_eligibility", country: "IN", strict: true },
-  { kind: "location", places: ["India", "Remote"], strict: false },
+  { kind: "location", places: ["India", "Bengaluru"], strict: false },
   { kind: "workplace", allowed: ["remote", "hybrid"], strict: false },
   { kind: "min_salary_usd", amount: 15000, strict: false },
   { kind: "seniority", allowed: ["intern", "junior", "mid"], strict: false },
@@ -189,7 +189,7 @@ export function buildFixtures(now: Date = new Date()): DailyMatches {
       id: "0b6f6c1e-5a43-4c1e-9b0e-1d2a3c4b5e02",
       title: "Backend Engineer, Data APIs",
       company: "Tallgrass Labs",
-      location: "Remote",
+      location: "Remote (India, Europe or the Americas)",
       remote_policy: "remote",
       seniority: "mid",
       employment_type: "full_time",
@@ -399,7 +399,7 @@ export function buildFixtures(now: Date = new Date()): DailyMatches {
       ),
       rules: [
         { kind: "work_eligibility", rule: "Open to candidates in IN", outcome: "violates", reason: null },
-        { kind: "location", rule: "Located in: India, Remote", outcome: "violates", reason: null },
+        { kind: "location", rule: "Located in: India, Bengaluru", outcome: "violates", reason: null },
         { kind: "workplace", rule: "Workplace: remote or hybrid", outcome: "violates", reason: null },
       ],
     },
@@ -498,6 +498,7 @@ export function buildFixtures(now: Date = new Date()): DailyMatches {
       ),
       rules: [
         { kind: "posted_within_days", rule: "Posted in the last 365 days", outcome: "violates", reason: null },
+        { kind: "location", rule: "Located in: India, Bengaluru", outcome: "violates", reason: null },
         {
           kind: "work_eligibility",
           rule: "Open to candidates in IN",
