@@ -593,3 +593,50 @@ def test_the_same_trees_count_from_a_linked_worktree(worktrees: tuple[Path, Path
     main, p5, docs = worktrees
     assert wt_blocked(f'rm -rf "{docs / "docs" / "screenshots"}"', p5, p5) is None
     assert wt_blocked(f'rm -rf "{main / "docs" / "screenshots"}"', p5, p5) is None
+
+
+def test_a_tampered_linked_worktree_git_file_is_not_trusted(worktrees: tuple[Path, Path, Path]) -> None:
+    main, p5, _ = worktrees
+    # Another repo somewhere else, which a rewritten p5/.git would make git call "main".
+    precious = main.parent / "Precious"
+    precious.mkdir()
+    git(precious, "init", "-q", "-b", "main")
+    (precious / "data").mkdir()
+    link = p5 / ".git"
+    link.unlink()  # git marks it hidden on Windows, which refuses an overwrite
+    link.write_text(f"gitdir: {(precious / '.git').as_posix()}\n")
+    roots = guard.worktree_roots(p5)
+    assert precious.resolve() not in roots
+    assert wt_blocked(f'rm -rf "{precious / "data"}"', p5, p5)
+
+
+def test_a_tampered_gitdir_entry_outside_the_naming_rule_is_not_trusted(
+    worktrees: tuple[Path, Path, Path],
+) -> None:
+    main, _, docs = worktrees
+    other = main.parent / "Somewhere Else"
+    (other / "data").mkdir(parents=True)
+    # The admin folder git keeps for docs (its name can differ from the folder's).
+    admin = Path((docs / ".git").read_text().split("gitdir:", 1)[1].strip())
+    (other / ".git").write_text(f"gitdir: {admin.as_posix()}\n")
+    gitdir = admin / "gitdir"
+    gitdir.chmod(0o644)
+    gitdir.write_text(f"{(other / '.git').as_posix()}\n")
+    assert other.resolve() not in guard.worktree_roots(main)
+    assert wt_blocked(f'rm -rf "{other / "data"}"', main, main)
+
+
+def test_a_sibling_named_only_main_dash_is_not_trusted(tmp_path: Path) -> None:
+    main = tmp_path / "Job Match Ai"
+    assert guard.trusted_worktree(tmp_path / "Job Match Ai-p5", main)
+    assert not guard.trusted_worktree(tmp_path / "Job Match Ai-", main)
+    assert not guard.trusted_worktree(tmp_path / "Job Match Aix", main)
+
+
+@pytest.mark.parametrize("target", [".git", ".git/worktrees", ".claude/hooks", ".claude"])
+def test_the_repository_and_the_guard_cannot_be_deleted(worktrees: tuple[Path, Path, Path], target: str) -> None:
+    main, p5, _ = worktrees
+    (main / ".claude" / "hooks").mkdir(parents=True, exist_ok=True)
+    assert wt_blocked(f"rm -rf {target}", main, main)
+    # A linked worktree's .git file (its link to the repo) too.
+    assert wt_blocked("rm -rf .git", main, p5)

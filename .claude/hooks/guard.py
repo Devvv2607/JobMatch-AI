@@ -16,7 +16,7 @@ Blocks:
   `<main folder>-<suffix>`; Claude Code's scratch space under the temp dir is allowed), of a
   worktree's root or any folder holding one, of a path that is not literal, or of the
   data folders backups/, eval/private/, eval/labels/, eval/snapshots/ (in any worktree,
-  nested ones included) and .env files; `git clean` with -x/-X;
+  nested ones included), .git, .claude/hooks and .env files; `git clean` with -x/-X;
 - git add / git commit that would stage or commit .env*, eval/private/**, backups/**,
   or a .pdf/.docx outside backend/tests/fixtures/resumes/ (synthetic resumes only).
 Commands inside `bash -c`, `sh -c`, `powershell -Command` and `( ... )` are checked too.
@@ -50,6 +50,8 @@ DISK_WARN_GB = 15.0
 GIT_TIMEOUT = 8
 RESUME_DIR = "backend/tests/fixtures/resumes/"
 PROTECTED_DIRS = ("backups", "eval/private", "eval/labels", "eval/snapshots")
+# The repository itself (history and the links to every worktree) and this guard.
+TOOLING_DIRS = (".git", ".claude/hooks")
 
 HEREDOC = re.compile(r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 PS_HERESTRING = re.compile(r"@(['\"])\r?\n.*?\r?\n\1@", re.S)
@@ -256,7 +258,9 @@ def trusted_worktree(root: Path, main: Path) -> bool:
     it (`<main>-<suffix>`, e.g. "Job Match Ai-p5"). Anything else stays outside."""
     if root == main or inside(root, [main]):
         return True
-    return root.parent == main.parent and root.name.lower().startswith(main.name.lower() + "-")
+    prefix = main.name.lower() + "-"
+    name = root.name.lower()
+    return root.parent == main.parent and name.startswith(prefix) and len(name) > len(prefix)
 
 
 def worktree_roots(project: Path) -> list[Path]:
@@ -274,9 +278,13 @@ def worktree_roots(project: Path) -> list[Path]:
             stale.add(entries[-1])
     if not entries:
         return [project]
-    # git lists the main worktree first, from where the repository itself is (not from an
-    # editable file); the trust rule is anchored on it, so a session in -p5 sees the same set.
+    # git lists the main worktree first, and the trust rule is anchored on it, so a session
+    # in -p5 sees the same set. From a linked worktree, though, git finds the main one through
+    # that worktree's own `.git` file, which is editable: so the list is used only if the
+    # project itself is trusted relative to the main worktree it names.
     main = entries[0]
+    if not trusted_worktree(project, main):
+        return [project]
     roots = [project]
     for root in entries:
         if root not in roots and root not in stale and trusted_worktree(root, main):
@@ -513,6 +521,14 @@ def check_rm(w: list[str], cwd: Path | None, project: Path) -> str | None:
         # Protected folders count in every worktree that holds the path (nested ones too).
         for tree in (r for r in trees if inside(where, [r])):
             rel = where.relative_to(tree).as_posix()
+            for d in TOOLING_DIRS:
+                if rel.lower() == d or rel.lower().startswith(d + "/") or d.startswith(rel.lower() + "/"):
+                    return (
+                        f"recursive delete of `{t}` would remove {d} (the repository's history "
+                        "and worktree links, or this guard). Safe: `git worktree remove` for a "
+                        "worktree, `git worktree prune` for stale links; ask the owner for "
+                        "anything else."
+                    )
             for d in PROTECTED_DIRS:
                 if rel == d or rel.startswith(d + "/") or d.startswith(rel + "/"):
                     return (
