@@ -497,15 +497,16 @@ export function buildFixtures(now: Date = new Date()): DailyMatches {
         now,
       ),
       rules: [
-        { kind: "posted_within_days", rule: "Posted in the last 365 days", outcome: "violates", reason: null },
-        { kind: "location", rule: "Located in: India, Bengaluru", outcome: "violates", reason: null },
+        // In profile-rule order, as the API lists breaches.
         {
           kind: "work_eligibility",
           rule: "Open to candidates in IN",
           outcome: "unknown",
           reason: "The posting does not say where the job can be done from",
         },
+        { kind: "location", rule: "Located in: India, Bengaluru", outcome: "violates", reason: null },
         { kind: "startup_backed", rule: "Backed by Y Combinator or a VC firm", outcome: "unknown", reason: "Not known to be startup-backed" },
+        { kind: "posted_within_days", rule: "Posted in the last 365 days", outcome: "violates", reason: null },
       ],
     },
     {
@@ -536,7 +537,7 @@ export function buildFixtures(now: Date = new Date()): DailyMatches {
     pool: {
       pool: 23_705,
       allowed: 9_412,
-      ruled_out_by_rule: { work_eligibility: 11_204, workplace: 1_380, seniority: 1_102, posted_within_days: 607 },
+      ruled_out_by_rule: { work_eligibility: 11_204, location: 2_310, workplace: 1_380, seniority: 1_102, posted_within_days: 607 },
       flagged_by_rule: { min_salary_usd: 6_850, exclude_industries: 4_120 },
       eligibility: null,
       updated_at: new Date(now.getTime() - 3 * 60 * 60 * 1000).toISOString(),

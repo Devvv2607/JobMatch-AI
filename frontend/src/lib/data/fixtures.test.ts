@@ -100,7 +100,8 @@ describe("test data stays within what the API accepts", () => {
     for (const { job } of data.response.results)
       expect(places.some((p) => job.location.toLowerCase().includes(p.toLowerCase())), job.location).toBe(true);
     // Postings outside them are ruled out with that rule.
-    const outside = data.response.ruled_out.filter((r) => !places.some((p) => r.job.location.includes(p)));
+    const inPlaces = (location: string) => places.some((p) => location.toLowerCase().includes(p.toLowerCase()));
+    const outside = data.response.ruled_out.filter((r) => !inPlaces(r.job.location));
     for (const r of outside) expect(r.rules.map((b) => b.kind)).toContain("location");
   });
 
