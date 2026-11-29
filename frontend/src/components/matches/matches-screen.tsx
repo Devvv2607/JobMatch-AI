@@ -298,7 +298,8 @@ function CountdownRetry({ seconds, onRetry }: { seconds: number; onRetry: () => 
       <Button onClick={onRetry} disabled={waiting} aria-describedby="retry-wait">
         Try again
         {waiting && (
-          <span aria-hidden="true" className="tabular-nums">
+          // ml-1: the button is a flex row, which drops the span's leading space visually.
+          <span aria-hidden="true" className="ml-1 tabular-nums">
             {` in ${left}s`}
           </span>
         )}
