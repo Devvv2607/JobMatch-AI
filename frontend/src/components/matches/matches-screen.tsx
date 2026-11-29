@@ -272,7 +272,7 @@ function Loading() {
   );
 }
 
-/** How long the rate-limit state waits before "Try again" is enabled. */
+/** How long the rate-limit state waits when the API doesn't say (`Retry-After`). */
 export const RATE_LIMIT_WAIT_S = 30;
 
 /**
@@ -321,7 +321,7 @@ function ErrorState({ error, onRetry }: { error: ApiError; onRetry: () => void }
     body = "Sign in again to see today’s matches.";
   } else if (error.status === 429) {
     title = "Too many searches in a short time";
-    body = `Wait ${RATE_LIMIT_WAIT_S} seconds, then try again.`;
+    body = `Wait ${error.retryAfterS ?? RATE_LIMIT_WAIT_S} seconds, then try again.`;
   }
   return (
     <section role="alert" className="rounded-md border border-danger/40 bg-danger-bg px-5 py-6">
@@ -336,7 +336,7 @@ function ErrorState({ error, onRetry }: { error: ApiError; onRetry: () => void }
             Sign in
           </Link>
         ) : error.status === 429 ? (
-          <CountdownRetry seconds={RATE_LIMIT_WAIT_S} onRetry={onRetry} />
+          <CountdownRetry seconds={error.retryAfterS ?? RATE_LIMIT_WAIT_S} onRetry={onRetry} />
         ) : (
           <Button onClick={onRetry}>Try again</Button>
         )}

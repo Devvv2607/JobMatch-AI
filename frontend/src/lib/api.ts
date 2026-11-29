@@ -21,6 +21,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     readonly fields: Record<string, string> = {},
+    /** Seconds the server asks us to wait (`Retry-After`), when it says. */
+    readonly retryAfterS: number | null = null,
   ) {
     super(message);
   }
@@ -33,10 +35,16 @@ const FRIENDLY_FIELD_MESSAGES: Record<string, string> = {
 };
 
 /** Turns the backend's error envelope into an ApiError with per-field messages. */
+/** `Retry-After` in seconds (the API sends whole seconds), or null. */
+function retryAfter(response: Response): number | null {
+  const value = Number(response.headers?.get("Retry-After"));
+  return Number.isFinite(value) && value > 0 ? Math.ceil(value) : null;
+}
+
 export function toApiError(error: unknown, response: Response): ApiError {
   const envelope = (error as ErrorEnvelope | undefined)?.error;
   if (!envelope) {
-    return new ApiError("Something went wrong. Try again.", response.status, "unknown");
+    return new ApiError("Something went wrong. Try again.", response.status, "unknown", {}, retryAfter(response));
   }
   const fields: Record<string, string> = {};
   for (const detail of envelope.details ?? []) {
@@ -46,7 +54,7 @@ export function toApiError(error: unknown, response: Response): ApiError {
       fields[field] = FRIENDLY_FIELD_MESSAGES[type] ?? String(detail.message ?? "Check this field.");
     }
   }
-  return new ApiError(envelope.message, response.status, envelope.code, fields);
+  return new ApiError(envelope.message, response.status, envelope.code, fields, retryAfter(response));
 }
 
 /** Network failures (API down, CORS) never reach the envelope path. */

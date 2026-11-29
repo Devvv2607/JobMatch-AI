@@ -68,7 +68,7 @@ export class FixtureSource implements MatchesSource {
       case "error-auth":
         throw new ApiError("Your session has ended. Sign in again.", 401, "unauthorized");
       case "error-rate-limit":
-        throw new ApiError("Too many searches. Try again in 30 seconds.", 429, "rate_limited");
+        throw new ApiError("Too many searches.", 429, "rate_limited");
       default:
         return data;
     }
