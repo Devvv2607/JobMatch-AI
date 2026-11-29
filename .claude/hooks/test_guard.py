@@ -458,3 +458,80 @@ def test_bad_input_fails_closed(repo: Path) -> None:
         [sys.executable, str(HOOK)], input="{not json", capture_output=True, text=True, check=False
     )
     assert r.returncode == 2 and "guard hook error" in r.stderr
+
+
+# ------------------------------------------------------------------ worktrees
+
+
+@pytest.fixture
+def worktrees(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """The real layout: the main folder plus two sibling worktrees (names with spaces)."""
+    main = tmp_path / "Job Match Ai"
+    main.mkdir()
+    git(main, "init", "-q", "-b", "main")
+    (main / "README.md").write_text("x\n")
+    git(main, "add", "README.md")
+    git(main, "commit", "-q", "-m", "init")
+    p5 = tmp_path / "Job Match Ai-p5"
+    docs = tmp_path / "Job Match Ai-docs"
+    git(main, "worktree", "add", "-q", "-b", "phase-5a-ui", str(p5))
+    git(main, "worktree", "add", "-q", "-b", "docs-claims-wording", str(docs))
+    for tree in (main, p5, docs):
+        (tree / "docs" / "screenshots" / "chrome-cdp").mkdir(parents=True)
+        (tree / "eval" / "private").mkdir(parents=True)
+    return main, p5, docs
+
+
+def wt_blocked(command: str, project: Path, cwd: Path) -> str | None:
+    reason, _ = guard.evaluate(command, cwd, project)
+    return reason
+
+
+def test_every_worktree_counts_as_inside(worktrees: tuple[Path, Path, Path]) -> None:
+    main, p5, _ = worktrees
+    roots = guard.worktree_roots(main)
+    assert {r.name for r in roots} == {"Job Match Ai", "Job Match Ai-p5", "Job Match Ai-docs"}
+    # The same answer from inside a linked worktree.
+    assert {r.name for r in guard.worktree_roots(p5)} == {r.name for r in roots}
+
+
+@pytest.mark.parametrize("tree", ["main", "p5", "docs"])
+def test_rm_rf_inside_any_worktree_is_allowed(worktrees: tuple[Path, Path, Path], tree: str) -> None:
+    main, p5, docs = worktrees
+    where = {"main": main, "p5": p5, "docs": docs}[tree]
+    # From that worktree, with a relative path...
+    assert wt_blocked("rm -rf docs/screenshots/chrome-cdp", main, where) is None
+    # ...and from the main folder, with an absolute path into it.
+    assert wt_blocked(f'rm -rf "{where / "docs" / "screenshots" / "chrome-cdp"}"', main, main) is None
+    assert wt_blocked(f'Remove-Item -Recurse "{where / "docs" / "screenshots"}"', main, main) is None
+
+
+@pytest.mark.parametrize("tree", ["main", "p5", "docs"])
+def test_a_worktree_root_is_never_deleted(worktrees: tuple[Path, Path, Path], tree: str) -> None:
+    main, p5, docs = worktrees
+    where = {"main": main, "p5": p5, "docs": docs}[tree]
+    reason = wt_blocked(f'rm -rf "{where}"', main, main)
+    assert reason and "git worktree remove" in reason
+
+
+@pytest.mark.parametrize("tree", ["main", "p5", "docs"])
+def test_protected_folders_are_protected_in_every_worktree(worktrees: tuple[Path, Path, Path], tree: str) -> None:
+    main, p5, docs = worktrees
+    where = {"main": main, "p5": p5, "docs": docs}[tree]
+    assert wt_blocked("rm -rf eval/private", main, where)
+    assert wt_blocked(f'rm -rf "{where / "eval"}"', main, main)
+
+
+def test_a_sibling_folder_that_is_not_a_worktree_stays_outside(worktrees: tuple[Path, Path, Path]) -> None:
+    main, _, _ = worktrees
+    stranger = main.parent / "Job Match Ai-old"
+    (stranger / "docs").mkdir(parents=True)
+    assert wt_blocked(f'rm -rf "{stranger / "docs"}"', main, main)
+
+
+def test_a_removed_worktree_is_outside_again(worktrees: tuple[Path, Path, Path]) -> None:
+    main, _, docs = worktrees
+    git(main, "worktree", "remove", "--force", str(docs))
+    docs.mkdir()
+    (docs / "leftover").mkdir()
+    assert wt_blocked(f'rm -rf "{docs / "leftover"}"', main, main)

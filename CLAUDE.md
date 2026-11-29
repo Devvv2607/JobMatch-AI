@@ -111,8 +111,9 @@ commands inside `bash -c` and `powershell -Command`. It blocks:
   `--remove-orphans`;
 - printing secrets: reading `.env*`, `docker compose config`, and `env` in containers;
 - `git push` to main and any force push;
-- recursive deletes outside the tree, of the repo root, or of `backups/`,
-  `eval/private/`, `eval/labels/` or `eval/snapshots/`; `git clean -x`;
+- recursive deletes outside the repo's working trees (every `git worktree list` entry
+  counts as inside), of any worktree's root (use `git worktree remove`), or of `backups/`,
+  `eval/private/`, `eval/labels/` or `eval/snapshots/` in any worktree; `git clean -x`;
 - staging or committing forbidden files.
 
 It warns on heavy commands when RAM is under 2 GB or disk under 15 GB. Each block message
