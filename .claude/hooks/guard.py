@@ -11,11 +11,12 @@ Blocks:
   (it fills in the keys), env/printenv inside containers, and inline code that opens a
   .env file;
 - git push to main, and every force push (--force, -f, --force-with-lease, +refspec);
-- recursive deletes (rm -r, Remove-Item -Recurse) outside the repo's working trees (every
-  `git worktree list` entry counts as inside, and Claude Code's scratch space under the
-  temp dir is allowed), of any worktree's root, of a path that is not literal, or of the
-  data folders backups/, eval/private/, eval/labels/, eval/snapshots/ (in any worktree)
-  and .env files; `git clean` with -x/-X;
+- recursive deletes (rm -r, Remove-Item -Recurse) outside the repo's working trees (the
+  main folder, plus `git worktree list` entries inside it or in a sibling folder named
+  `<main folder>-<suffix>`; Claude Code's scratch space under the temp dir is allowed), of a
+  worktree's root or any folder holding one, of a path that is not literal, or of the
+  data folders backups/, eval/private/, eval/labels/, eval/snapshots/ (in any worktree,
+  nested ones included) and .env files; `git clean` with -x/-X;
 - git add / git commit that would stage or commit .env*, eval/private/**, backups/**,
   or a .pdf/.docx outside backend/tests/fixtures/resumes/ (synthetic resumes only).
 Commands inside `bash -c`, `sh -c`, `powershell -Command` and `( ... )` are checked too.
@@ -248,22 +249,44 @@ def inside(path: Path, roots: list[Path]) -> bool:
     return False
 
 
+def trusted_worktree(root: Path, main: Path) -> bool:
+    """Whether a `git worktree list` entry may count as inside. Linked worktrees are listed
+    from files under .git that any command can edit, so an entry is not trusted on its own:
+    it must be inside the main worktree (e.g. .claude/worktrees/x) or a sibling named after
+    it (`<main>-<suffix>`, e.g. "Job Match Ai-p5"). Anything else stays outside."""
+    if root == main or inside(root, [main]):
+        return True
+    return root.parent == main.parent and root.name.lower().startswith(main.name.lower() + "-")
+
+
 def worktree_roots(project: Path) -> list[Path]:
-    """Every working tree of this repo (`git worktree list`): the main folder and any linked
-    worktrees, such as a sibling folder for a parallel phase. Falls back to the project
-    alone if git can't say."""
-    roots = [
-        to_path(line[len("worktree "):]).resolve()
-        for line in run_git(project, "worktree", "list", "--porcelain")
-        if line.startswith("worktree ")
-    ]
+    """This repo's working trees that count as inside: the project itself, plus each
+    `git worktree list` entry that is trusted (see trusted_worktree) and not stale (git
+    marks a worktree whose folder is gone as `prunable`). If git fails or times out, only
+    the project counts."""
     project = project.resolve()
-    return roots if project in roots else [project, *roots]
+    entries: list[Path] = []
+    stale: set[Path] = set()
+    for line in run_git(project, "worktree", "list", "--porcelain"):
+        if line.startswith("worktree "):
+            entries.append(to_path(line[len("worktree "):]).resolve())
+        elif line.startswith("prunable") and entries:
+            stale.add(entries[-1])
+    if not entries:
+        return [project]
+    # git lists the main worktree first, from where the repository itself is (not from an
+    # editable file); the trust rule is anchored on it, so a session in -p5 sees the same set.
+    main = entries[0]
+    roots = [project]
+    for root in entries:
+        if root not in roots and root not in stale and trusted_worktree(root, main):
+            roots.append(root)
+    return roots
 
 
-def allowed_roots(project: Path) -> list[Path]:
-    # Every worktree of the repo, plus Claude Code's own disposable scratch space.
-    return [*worktree_roots(project), (Path(tempfile.gettempdir()) / "claude").resolve()]
+def allowed_roots(trees: list[Path]) -> list[Path]:
+    # The repo's working trees, plus Claude Code's own disposable scratch space.
+    return [*trees, (Path(tempfile.gettempdir()) / "claude").resolve()]
 
 
 def run_git(cwd: Path, *args: str) -> list[str]:
@@ -465,7 +488,7 @@ def check_rm(w: list[str], cwd: Path | None, project: Path) -> str | None:
         a for a in args if not a.startswith("-") and a.lower() not in ("$true", "$false")
     ] or ["."]
     trees = worktree_roots(project)
-    roots = [*trees, (Path(tempfile.gettempdir()) / "claude").resolve()]
+    roots = allowed_roots(trees)
     for t in targets:
         if cwd is None or not literal(t):
             return (
@@ -474,24 +497,31 @@ def check_rm(w: list[str], cwd: Path | None, project: Path) -> str | None:
                 "give a literal path inside the repo, or ask the owner."
             )
         where = resolve(t, cwd)
-        if where in trees or not inside(where, roots):
+        if not inside(where, roots):
             return (
                 f"recursive delete outside the working tree (`{t}` -> {where}). Safe: delete "
-                "only paths inside the repo or one of its worktrees (never a worktree's root: "
-                "use `git worktree remove`); ask the owner for anything else."
+                "only paths inside the repo or one of its worktrees; ask the owner for "
+                "anything else."
             )
-        # Protected folders count in every worktree, relative to the one the path is in.
-        tree = next((r for r in trees if inside(where, [r])), None)
-        rel = where.relative_to(tree).as_posix() if tree else ""
-        for d in PROTECTED_DIRS:
-            if rel == d or rel.startswith(d + "/") or d.startswith(rel + "/"):
-                return (
-                    f"recursive delete of `{t}` would remove {d}/ (database dumps, private "
-                    "eval data, judge labels or the frozen snapshot). Safe: ask the owner; "
-                    "`make backup` first for anything data-related."
-                )
-        if PurePosixPath(rel).name.lower().startswith(".env"):
-            return SAFE_SECRETS
+        # A worktree's root, or any folder holding one (e.g. .claude/worktrees), is removed
+        # with `git worktree remove`, never a recursive delete.
+        if any(inside(tree, [where]) for tree in trees):
+            return (
+                f"recursive delete of `{t}` would remove a worktree (or the repo root). Safe: "
+                "`git worktree remove <path>` for a worktree; ask the owner for anything else."
+            )
+        # Protected folders count in every worktree that holds the path (nested ones too).
+        for tree in (r for r in trees if inside(where, [r])):
+            rel = where.relative_to(tree).as_posix()
+            for d in PROTECTED_DIRS:
+                if rel == d or rel.startswith(d + "/") or d.startswith(rel + "/"):
+                    return (
+                        f"recursive delete of `{t}` would remove {d}/ (database dumps, private "
+                        "eval data, judge labels or the frozen snapshot). Safe: ask the owner; "
+                        "`make backup` first for anything data-related."
+                    )
+            if PurePosixPath(rel).name.lower().startswith(".env"):
+                return SAFE_SECRETS
     return None
 
 

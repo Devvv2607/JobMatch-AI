@@ -535,3 +535,61 @@ def test_a_removed_worktree_is_outside_again(worktrees: tuple[Path, Path, Path])
     docs.mkdir()
     (docs / "leftover").mkdir()
     assert wt_blocked(f'rm -rf "{docs / "leftover"}"', main, main)
+
+
+def test_a_nested_worktree_keeps_its_protected_folders(worktrees: tuple[Path, Path, Path]) -> None:
+    main, _, _ = worktrees
+    nested = main / ".claude" / "worktrees" / "n1"
+    git(main, "worktree", "add", "-q", "-b", "n1", str(nested))
+    (nested / "eval" / "private").mkdir(parents=True)
+    (nested / "scratch").mkdir()
+    assert wt_blocked(f'rm -rf "{nested / "eval" / "private"}"', main, main)
+    assert wt_blocked("rm -rf eval/private", main, nested)
+    assert wt_blocked("rm -rf scratch", main, nested) is None
+
+
+def test_a_folder_holding_a_worktree_cannot_be_deleted(worktrees: tuple[Path, Path, Path]) -> None:
+    main, _, _ = worktrees
+    nested = main / ".claude" / "worktrees" / "n1"
+    git(main, "worktree", "add", "-q", "-b", "n1", str(nested))
+    for target in (".claude/worktrees", ".claude"):
+        reason = wt_blocked(f"rm -rf {target}", main, main)
+        assert reason and "git worktree remove" in reason
+
+
+def test_only_worktrees_inside_or_named_after_the_main_folder_are_trusted(
+    worktrees: tuple[Path, Path, Path],
+) -> None:
+    main, _, _ = worktrees
+    # A worktree somewhere else (or a tampered .git/worktrees entry pointing there).
+    elsewhere = main.parent / "Unrelated Project"
+    git(main, "worktree", "add", "-q", "-b", "elsewhere", str(elsewhere))
+    (elsewhere / "stuff").mkdir()
+    assert elsewhere not in guard.worktree_roots(main)
+    assert wt_blocked(f'rm -rf "{elsewhere / "stuff"}"', main, main)
+
+
+def test_a_stale_worktree_entry_is_not_trusted(worktrees: tuple[Path, Path, Path]) -> None:
+    main, _, docs = worktrees
+    # Deleted by hand, not with `git worktree remove`: git still lists it, as prunable.
+    shutil.rmtree(docs)
+    docs.mkdir()
+    (docs / "leftover").mkdir()
+    assert docs.resolve() not in guard.worktree_roots(main)
+    assert wt_blocked(f'rm -rf "{docs / "leftover"}"', main, main)
+
+
+def test_when_git_fails_only_the_project_counts(
+    worktrees: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main, p5, _ = worktrees
+    monkeypatch.setattr(guard, "run_git", lambda *_a, **_k: [])
+    assert guard.worktree_roots(main) == [main.resolve()]
+    assert wt_blocked(f'rm -rf "{p5 / "docs"}"', main, main)
+    assert wt_blocked("rm -rf docs/screenshots", main, main) is None
+
+
+def test_the_same_trees_count_from_a_linked_worktree(worktrees: tuple[Path, Path, Path]) -> None:
+    main, p5, docs = worktrees
+    assert wt_blocked(f'rm -rf "{docs / "docs" / "screenshots"}"', p5, p5) is None
+    assert wt_blocked(f'rm -rf "{main / "docs" / "screenshots"}"', p5, p5) is None
