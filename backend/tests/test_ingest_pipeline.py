@@ -51,6 +51,7 @@ class ScriptedAdapter:
     def __init__(self, source: str) -> None:
         self.source = source
         self.boards: dict[str, list[RawPosting] | SourceError] = {}
+        self.incomplete: set[str] = set()  # boards whose fetch "stopped early"
         self.calls = 0
 
     async def fetch(self, http: httpx.AsyncClient, board: str, company_name: str) -> BoardResult:
@@ -58,6 +59,8 @@ class ScriptedAdapter:
         result = self.boards.get(board, [])
         if isinstance(result, SourceError):
             raise result
+        if board in self.incomplete:
+            return BoardResult(board, list(result), complete=False, incomplete_reason="cap")
         return BoardResult(board, list(result))
 
 
@@ -83,7 +86,9 @@ class CountingEmbedder:
 
 @pytest.fixture
 def adapters() -> dict[str, ScriptedAdapter]:
-    return {s: ScriptedAdapter(s) for s in ("greenhouse", "lever", "ashby", "remotive")}
+    return {
+        s: ScriptedAdapter(s) for s in ("greenhouse", "lever", "ashby", "remotive", "himalayas")
+    }
 
 
 async def ingest(
@@ -798,3 +803,240 @@ async def test_a_source_with_no_configured_boards_is_skipped_not_failed(
         )
     run = summary.sources["workable"]
     assert (run.status, run.note) == ("skipped", "no boards configured for this source")
+
+
+def himalayas(source_id: str, **overrides: Any) -> RawPosting:
+    return raw(
+        source_id,
+        source="himalayas",
+        company_name="Lemon.io",
+        locations=[],
+        workplace="remote",
+        source_url=f"https://lemon.example/apply/{source_id}",
+        **overrides,
+    )
+
+
+async def test_an_incomplete_feed_sweep_never_counts_misses_and_a_complete_one_does(
+    adapters: dict[str, ScriptedAdapter], session: AsyncSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    feed = adapters["himalayas"]
+    feed.boards = {"himalayas": [himalayas("h1"), himalayas("h2")]}
+    embedder = CountingEmbedder()
+    await ingest(adapters, embedder, T0, sources=("himalayas",))
+
+    feed.boards = {"himalayas": [himalayas("h1"), himalayas("h3")]}
+    feed.incomplete = {"himalayas"}
+    for day in (1, 2, 3):
+        caplog.clear()
+        summary = await ingest(adapters, embedder, T0 + timedelta(days=day), sources=("himalayas",))
+        streak = [r for r in caplog.records if "incomplete for several runs" in r.getMessage()]
+        assert len(streak) == (1 if day == 3 else 0)  # the third incomplete run in a row
+    rows = await jobs(session)
+    assert (rows["h2"].status, rows["h2"].missed_runs) == ("live", 0)
+    assert rows["h3"].status == "live"  # what an incomplete sweep found is still stored
+    run = summary.sources["himalayas"]
+    assert (run.status, run.expired, run.boards_ok, run.boards_failed) == ("partial", 0, 1, 0)
+    assert run.error == "fetch: 1 boards incomplete (no misses counted)"
+    assert run.failures == [{"board": "himalayas", "error": "incomplete: cap"}]
+
+    feed.incomplete = set()
+    for day in (4, 5):
+        summary = await ingest(adapters, embedder, T0 + timedelta(days=day), sources=("himalayas",))
+    row = (await jobs(session))["h2"]
+    assert (row.status, row.missed_runs) == ("expired", 2)  # only complete sweeps counted
+    assert summary.sources["himalayas"].status == "succeeded"
+
+
+async def test_an_incomplete_board_counts_no_misses_but_complete_boards_do(
+    adapters: dict[str, ScriptedAdapter], session: AsyncSession
+) -> None:
+    gh = adapters["greenhouse"]
+    gh.boards = {
+        "acme": [raw("1"), raw("2")],
+        "globex": [raw("8", company_name="Globex"), raw("9", company_name="Globex")],
+    }
+    embedder = CountingEmbedder()
+    await ingest(adapters, embedder, T0)
+
+    gh.boards = {"acme": [raw("1")], "globex": [raw("8", company_name="Globex")]}
+    gh.incomplete = {"acme"}
+    await ingest(adapters, embedder, T0 + timedelta(hours=12))
+    summary = await ingest(adapters, embedder, T0 + timedelta(days=1))
+    rows = await jobs(session)
+    assert (rows["2"].status, rows["2"].missed_runs) == ("live", 0)  # incomplete board
+    assert (rows["9"].status, rows["9"].missed_runs) == ("expired", 2)  # complete board
+    assert summary.sources["greenhouse"].status == "partial"
+
+
+async def test_a_re_dated_feed_job_is_re_checked_by_content_hash(
+    adapters: dict[str, ScriptedAdapter], session: AsyncSession
+) -> None:
+    """Himalayas' pubDate is "last updated" and re-dated jobs stay deep in the feed. Every
+    full sweep re-normalises them: a new date alone is not an update (posted_at follows
+    it), a content change is."""
+    feed = adapters["himalayas"]
+    feed.boards = {"himalayas": [himalayas("h1", posted_at=T0)]}
+    embedder = CountingEmbedder()
+    await ingest(adapters, embedder, T0, sources=("himalayas",))
+
+    re_dated = T0 + timedelta(days=1)
+    feed.boards = {"himalayas": [himalayas("h1", posted_at=re_dated)]}
+    summary = await ingest(adapters, embedder, T0 + timedelta(days=1), sources=("himalayas",))
+    run = summary.sources["himalayas"]
+    assert (run.new, run.updated, run.unchanged) == (0, 0, 1)
+    row = (await jobs(session))["h1"]
+    assert (row.posted_at, row.status) == (re_dated, "live")
+
+    feed.boards = {
+        "himalayas": [
+            himalayas(
+                "h1",
+                posted_at=T0 + timedelta(days=2),
+                description_html="<p>Role h1. Python, PostgreSQL and Kafka.</p>",
+            )
+        ]
+    }
+    summary = await ingest(adapters, embedder, T0 + timedelta(days=2), sources=("himalayas",))
+    run = summary.sources["himalayas"]
+    assert (run.new, run.updated, run.unchanged) == (0, 1, 0)
+    assert (await jobs(session))["h1"].status == "updated"
+
+
+class HttpAdapter:
+    """Makes one real request per board through the run's client (mocked transport)."""
+
+    source = "greenhouse"
+
+    async def fetch(self, http: httpx.AsyncClient, board: str, company_name: str) -> BoardResult:
+        for _ in range(3):
+            response = await http.get(f"https://boards.example/{board}")
+            if response.status_code == 200:
+                break
+        return BoardResult(board, [raw(f"{board}-1", company_name=company_name)])
+
+
+async def test_each_source_logs_its_requests_and_429s(
+    session: AsyncSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    statuses = iter([429, 429, 200, 200])
+    transport = httpx.MockTransport(lambda _: httpx.Response(next(statuses)))
+    caplog.set_level("INFO", logger="app.ingest.runner")
+    async with httpx.AsyncClient(transport=transport) as http:
+        await run_ingest(
+            SessionLocal,
+            http,
+            CountingEmbedder(),
+            COMPANIES,
+            get_settings(),
+            sources=("greenhouse",),
+            adapters={"greenhouse": HttpAdapter()},
+            now=T0,
+        )
+        assert http.event_hooks["response"] == []  # the counter is removed after the source
+    (record,) = [r for r in caplog.records if r.getMessage() == "source ingested"]
+    assert (record.http_requests, record.http_429, record.complete) == (4, 2, True)  # type: ignore[attr-defined]
+
+
+class BrokenAdapter:
+    source = "greenhouse"
+
+    async def fetch(self, http: httpx.AsyncClient, board: str, company_name: str) -> BoardResult:
+        raise RuntimeError("not a SourceError")
+
+
+async def test_the_request_counter_is_removed_when_a_source_fails(session: AsyncSession) -> None:
+    async with httpx.AsyncClient() as http:
+        summary = await run_ingest(
+            SessionLocal,
+            http,
+            CountingEmbedder(),
+            COMPANIES,
+            get_settings(),
+            sources=("greenhouse",),
+            adapters={"greenhouse": BrokenAdapter()},
+            now=T0,
+        )
+        assert http.event_hooks["response"] == []
+    assert summary.sources["greenhouse"].status == "failed"
+
+
+async def test_a_board_removed_from_the_config_is_not_fetched_and_its_jobs_expire(
+    adapters: dict[str, ScriptedAdapter], session: AsyncSession
+) -> None:
+    gh = adapters["greenhouse"]
+    gh.boards = {"acme": [raw("1")], "globex": [raw("9", company_name="Globex")]}
+    embedder = CountingEmbedder()
+    await ingest(adapters, embedder, T0)
+    calls = gh.calls
+
+    async with httpx.AsyncClient() as http:
+        summary = await run_ingest(
+            SessionLocal,
+            http,
+            embedder,
+            COMPANIES[:1],  # Globex taken out of the config
+            get_settings(),
+            sources=("greenhouse",),
+            adapters=adapters,
+            now=T0 + timedelta(hours=12),
+        )
+    assert gh.calls == calls + 1  # only Acme fetched
+    rows = await jobs(session)
+    assert (rows["9"].status, rows["1"].status) == ("expired", "live")
+    run = summary.sources["greenhouse"]
+    assert (run.expired, run.boards_ok, run.status) == (1, 1, "succeeded")
+
+
+async def test_removing_the_last_board_of_a_source_expires_its_jobs_and_re_adding_revives_them(
+    adapters: dict[str, ScriptedAdapter], session: AsyncSession
+) -> None:
+    lever = adapters["lever"]
+    lever.boards = {"initech": [raw("L1", source="lever", company_name="Initech")]}
+    initech = CompanyEntry("Initech", "lever", "initech", ())
+    embedder = CountingEmbedder()
+
+    async def run(companies: list[CompanyEntry], hours: int) -> RunSummary:
+        async with httpx.AsyncClient() as http:
+            return await run_ingest(
+                SessionLocal,
+                http,
+                embedder,
+                companies,
+                get_settings(),
+                sources=("lever",),
+                adapters=adapters,
+                now=T0 + timedelta(hours=hours),
+            )
+
+    await run([*COMPANIES, initech], 0)
+    gone = await run(COMPANIES, 12)  # Initech removed: lever has no board left
+    assert (gone.sources["lever"].status, gone.sources["lever"].expired) == ("skipped", 1)
+    assert (await jobs(session))["L1"].status == "expired"
+
+    await run([*COMPANIES, initech], 24)
+    assert (await jobs(session))["L1"].status == "live"
+
+
+async def test_the_same_token_on_two_ats_is_two_boards(
+    adapters: dict[str, ScriptedAdapter], session: AsyncSession
+) -> None:
+    adapters["greenhouse"].boards = {"acme": [raw("G1")]}
+    adapters["lever"].boards = {"acme": [raw("L1", source="lever", company_name="Acme Robotics")]}
+    companies = [*COMPANIES, CompanyEntry("Acme Robotics", "lever", "acme", ())]
+    embedder = CountingEmbedder()
+    for hours in (0, 12, 24):
+        async with httpx.AsyncClient() as http:
+            await run_ingest(
+                SessionLocal,
+                http,
+                embedder,
+                companies,
+                get_settings(),
+                sources=("greenhouse", "lever"),
+                adapters=adapters,
+                now=T0 + timedelta(hours=hours),
+            )
+    rows = await jobs(session)
+    assert (rows["G1"].status, rows["L1"].status) == ("live", "live")
+    assert adapters["lever"].calls == 3

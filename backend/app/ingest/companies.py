@@ -98,8 +98,13 @@ def company_slug(name: str) -> str:
     return key.replace(" ", "-")[:128]
 
 
-async def sync_companies(session: AsyncSession, entries: list[CompanyEntry]) -> dict[str, Company]:
-    """Upserts the configured companies; returns them keyed by board token."""
+async def sync_companies(
+    session: AsyncSession, entries: list[CompanyEntry]
+) -> dict[tuple[str, str], Company]:
+    """Upserts the configured companies; returns them keyed by (ats, board token), so the
+    same token on two ATSs stays two boards. Only rows matching a configured entry (slug,
+    ats and token) are returned: a board removed from the config (e.g. one that 404s), or
+    a company's old row after a rename, stays in the table but is no longer fetched."""
     for entry in entries:
         statement = insert(Company).values(
             slug=company_slug(entry.name),
@@ -127,8 +132,13 @@ async def sync_companies(session: AsyncSession, entries: list[CompanyEntry]) -> 
                 },
             )
         )
+    configured = {(company_slug(e.name), e.ats, e.token) for e in entries}
     rows = await session.scalars(select(Company).where(Company.board_token.is_not(None)))
-    return {row.board_token: row for row in rows if row.board_token}
+    return {
+        (row.ats, row.board_token): row
+        for row in rows
+        if row.ats and row.board_token and (row.slug, row.ats, row.board_token) in configured
+    }
 
 
 async def company_for_name(session: AsyncSession, name: str) -> Company:

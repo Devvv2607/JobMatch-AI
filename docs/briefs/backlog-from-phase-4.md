@@ -53,6 +53,51 @@ range (max $197,010), while the newer opening's $218,900 survives only on the hi
   or Docker Desktop restart under memory pressure is the likely cause; the session's
   background shells were reaped for low memory at 14:16 the same day).
 
+### Done on branch ingest-incremental (2026-12-02)
+
+- **Restart policies**: `restart: unless-stopped` for db, redis, api and worker in
+  docker-compose.yml (all four already had healthchecks).
+- **Stale-ingest alert**: `/readyz` reports `ingest.stale` (no `succeeded`/`partial` run
+  for over INGEST_STALE_ALERT_HOURS = 26; reported, never a 503) and `/status` prints
+  "INGEST STALE". Prometheus already exports `ingest_last_success_timestamp_seconds`;
+  an alert rule on it is still open.
+- **Worker stop of 2026-11-29** (read-only, Windows System log and `docker inspect`):
+  at 03:51:34 IST the laptop left Modern Standby (Kernel-Power 507) and at 03:51:40 IST
+  (22:21:40 UTC) entered hibernate ("Standby Battery Budget Exceeded", Kernel-Power 42).
+  The container's clock puts the daily ingest's start (run 5b4005eb) at 22:21:54 UTC and
+  its last log line at 22:22:11 UTC, 14-31 s after Windows' hibernate entry: the two
+  clocks disagree (the VM's clock is paused by sleep), so the order within that half
+  minute is not settled; the run started during that brief wake. It did not resume: at 11:29 IST
+  it booted after an unclean shutdown (Kernel-Power 41, 6008). Docker came back at 11:32
+  IST (06:02 UTC); db and redis restarted (unless-stopped, set by `docker update`), the
+  worker had no policy and was left `Exited (255)`, not OOM-killed. The worker was down
+  from 2026-11-29 to 2026-12-02 (3 days); no ingest succeeded after 2026-11-28 (4 days). The 2026-11-27 stop was not re-examined.
+- **Removed boards** (found by the 2026-12-02 run, docs/bench/ingest-full-sweep-2026-12-02.md):
+  `sync_companies` returned every company with a board token in the table, so `bio` was
+  still fetched after its removal. Fixed: only configured boards are fetched, and jobs of
+  a removed board expire.
+- **Open, proposal: a board that 404s for N runs in a row is gone.** Ashby `cursor` is
+  configured and returned 404 on 2026-12-02 with 87 live jobs; a failed board counts no
+  misses, so they never expire. Options: expire a board's jobs after N (e.g. 3) runs of
+  404 (not timeouts), reported in the run; or re-verify the board by hand (Cursor may have
+  moved ATS) and edit the config, which now expires its jobs.
+- **Incremental Himalayas: dropped** (below). Every run stays a full sweep; see
+  docs/bench/himalayas-order-2026-12-02.md.
+- **Workable / Recruitee, proposal (not built)**: the Common Crawl index has candidates
+  (on 2026-12-02 CC-MAIN-2026-47 reported 8 index pages for `apply.workable.com/*` and 4
+  for the `recruitee.com` domain: `GET https://index.commoncrawl.org/CC-MAIN-2026-47-index
+  ?url=<pattern>&output=json&showNumPages=true`, `matchType=domain` for Recruitee), but `discover.run()` builds candidates in CC_PREFIXES order
+  (Greenhouse, Lever, Ashby, SmartRecruiters, then Workable, Recruitee) and then cuts the
+  list with `fresh[:limit]`, so the 400-candidate run of 2026-11-24 never checked one.
+  Discovery should have found some if they were checked. What it would take: an
+  `--ats workable,recruitee` filter (or a round-robin across ATSs before the limit),
+  then `python -m app.ingest.discover commoncrawl --ats workable,recruitee --limit 200`
+  (~7 min, scaled from 775.8 s for 400 candidates in docs/bench/discovery-commoncrawl.json;
+  network-bound, little CPU) and the usual review of the
+  accepted boards. Also confirm that `*.recruitee.com` works as a CDX URL pattern (a
+  domain query, `matchType=domain`, does); the index returned 502/504 for some queries on
+  2026-12-02, so its pages may need retries.
+
 ### Catch-up ingest of 2026-11-28: source findings (read-only, dev-setup)
 
 Run `94b960bc` (worker catch-up, 10:23-11:00 UTC, 2,229 s, 1,362 embedded, no errors).
@@ -69,6 +114,10 @@ Evidence: the worker log excerpt in `docs/bench/ingest-catchup-2026-11-28.md`.
   per-ATS limit, then verify boards as usual.
 
 ### Incremental Himalayas ingest (app code: its own branch, not dev-setup)
+
+**Superseded 2026-12-02 (owner): not built.** The read-only check showed new jobs placed deep in
+the feed, so a stop-after-N-known-pages rule misses them (docs/bench/himalayas-order-2026-12-02.md).
+Kept below as the record of what was planned.
 
 **Approved 2026-11-28:** a small branch after 5a merges and before 5c. Scope: the read-only `sort=recent` check first; the expiry safety rule; remove the dead Ashby board `bio`; report why Workable/Recruitee have no boards (should discovery have found some?); measure before/after.
 

@@ -37,7 +37,13 @@ from app.ingest.sources.recruitee import RecruiteeAdapter
 from app.ingest.sources.remotive import RemotiveAdapter
 from app.ingest.sources.smartrecruiters import SmartRecruitersAdapter
 from app.ingest.sources.workable import WorkableAdapter
-from app.ingest.store import expire_unseen_since, mark_stale, record_misses, upsert_jobs
+from app.ingest.store import (
+    expire_removed_boards,
+    expire_unseen_since,
+    mark_stale,
+    record_misses,
+    upsert_jobs,
+)
 from app.ingest.types import BoardResult
 from app.models import Company, IngestRun
 from app.retrieval.bm25 import rebuild as rebuild_bm25
@@ -63,7 +69,10 @@ def feed_adapters(settings: Settings) -> dict[str, Adapter]:
     """The feeds that need settings (page caps, keys, quota)."""
     return {
         "himalayas": HimalayasAdapter(
-            settings.himalayas_country, settings.himalayas_max_pages, delay_seconds=1.0
+            settings.himalayas_country,
+            settings.himalayas_max_pages,
+            delay_seconds=1.0,
+            api_key=settings.himalayas_api_key,
         ),
         "adzuna": AdzunaAdapter(
             settings.adzuna_app_id,
@@ -87,6 +96,26 @@ def feed_interval_hours(settings: Settings, source: str) -> float:
 
 # A run that has said "running" for longer than this died without finishing.
 INTERRUPTED_AFTER = timedelta(hours=6)
+# Prefix of a failures entry for a board whose fetch stopped early (BoardResult.complete
+# is False): its postings were stored, but it counted no misses.
+INCOMPLETE = "incomplete: "
+# An incomplete fetch defers expiry for what it did not reach. This many incomplete runs
+# in a row (the current one included) is logged as an error: jobs past the cap may be
+# closed and never expire until a complete fetch.
+INCOMPLETE_ALERT_RUNS = 3
+
+
+@dataclass
+class HttpCounts:
+    """Responses seen while one source runs (sources run one after another)."""
+
+    requests: int = 0
+    rate_limited: int = 0  # HTTP 429
+
+    async def on_response(self, response: httpx.Response) -> None:
+        self.requests += 1
+        if response.status_code == 429:
+            self.rate_limited += 1
 
 
 def peak_rss_mib() -> int:
@@ -132,12 +161,12 @@ async def run_ingest(
 
     async with sessionmaker() as session:
         await _mark_interrupted_runs(session, now)
-        by_token = await sync_companies(session, companies)
+        by_board = await sync_companies(session, companies)
         await session.commit()
 
     for source in sources:
         summary.sources[source] = await _run_source(
-            sessionmaker, http, adapters[source], source, by_token, settings, summary.run_id, now
+            sessionmaker, http, adapters[source], source, by_board, settings, summary.run_id, now
         )
 
     embedded_by_source: dict[str, int] = {}
@@ -210,6 +239,9 @@ async def _finish(
     problems: list[str] = []
     if run.boards_failed:
         problems.append(f"fetch: {run.boards_failed} boards failed")
+    incomplete = sum(1 for f in run.failures or [] if f["error"].startswith(INCOMPLETE))
+    if incomplete:
+        problems.append(f"fetch: {incomplete} boards incomplete (no misses counted)")
     if run.skipped:
         problems.append(f"normalise: {run.skipped} postings skipped")
     if pending:
@@ -238,7 +270,7 @@ async def _run_source(
     http: httpx.AsyncClient,
     adapter: Adapter,
     source: str,
-    by_token: dict[str, Company],
+    by_board: dict[tuple[str, str], Company],
     settings: Settings,
     run_id: uuid.UUID,
     now: datetime,
@@ -276,8 +308,10 @@ async def _run_source(
             logger.info("source skipped", extra={"source": source, "note": note})
             return run
 
+        counts = HttpCounts()
+        http.event_hooks["response"].append(counts.on_response)
         try:
-            await _fetch_and_store(session, http, adapter, source, by_token, settings, run, now)
+            await _fetch_and_store(session, http, adapter, source, by_board, settings, run, now)
             await session.commit()
         except Exception as exc:
             await session.rollback()
@@ -287,6 +321,8 @@ async def _run_source(
             await session.commit()
             logger.exception("source failed", extra={"source": source})
             return run
+        finally:
+            http.event_hooks["response"].remove(counts.on_response)
 
     logger.info(
         "source ingested",
@@ -301,6 +337,9 @@ async def _run_source(
             "unchanged": run.unchanged,
             "expired": run.expired,
             "skipped": run.skipped,
+            "complete": not any(f["error"].startswith(INCOMPLETE) for f in run.failures),
+            "http_requests": counts.requests,
+            "http_429": counts.rate_limited,
             "peak_rss_mib": peak_rss_mib(),
         },
     )
@@ -312,7 +351,7 @@ async def _fetch_and_store(
     http: httpx.AsyncClient,
     adapter: Adapter,
     source: str,
-    by_token: dict[str, Company],
+    by_board: dict[tuple[str, str], Company],
     settings: Settings,
     run: IngestRun,
     now: datetime,
@@ -320,8 +359,12 @@ async def _fetch_and_store(
     boards: list[tuple[str, Company | None]] = (
         [(source, None)]
         if source in FEED_SOURCES
-        else [(token, c) for token, c in by_token.items() if c.ats == source]
+        else [(token, c) for (ats, token), c in by_board.items() if ats == source]
     )
+    if source not in FEED_SOURCES:
+        # Boards taken out of the config are no longer fetched: their jobs expire now
+        # (all of the source's jobs when no board is left).
+        run.expired = await _expire_removed(session, source, [c.id for _, c in boards if c])
     if not boards:
         # Nothing configured for this ATS (e.g. discovery found no Workable boards): not
         # a failure, and no misses may be counted.
@@ -332,13 +375,19 @@ async def _fetch_and_store(
     ok_company_ids: list[uuid.UUID] = []
     index = await CompanyIndex.load(session) if source in FEED_SOURCES else None
     failures: list[dict[str, str]] = []
+    any_incomplete = False
     to_store: list[tuple[NormalisedJob, uuid.UUID]] = []
     for (board, company), result in zip(boards, results, strict=True):
         if isinstance(result, SourceError):
             failures.append({"board": board, "error": str(result)})
             continue
         run.boards_ok += 1
-        if company is not None:
+        if not result.complete:
+            # Stored below, but a partial fetch is no evidence that a missing job closed.
+            reason = INCOMPLETE + (result.incomplete_reason or "")
+            failures.append({"board": board, "error": reason})
+            any_incomplete = True
+        elif company is not None:
             ok_company_ids.append(company.id)
         run.fetched += len(result.postings)
         for posting in result.postings:
@@ -364,19 +413,66 @@ async def _fetch_and_store(
         run.expired = await expire_unseen_since(
             session, source, now - timedelta(days=settings.adzuna_expire_after_days)
         )
-    elif run.boards_ok:
-        run.expired = await record_misses(
+    elif run.boards_ok and not (source in FEED_SOURCES and any_incomplete):
+        # Only complete fetches count misses: a whole feed sweep, or each board fetched to
+        # its end (ok_company_ids leaves out failed and incomplete boards).
+        run.expired += await record_misses(
             session,
             source,
             seen,
             None if source in FEED_SOURCES else ok_company_ids,
             settings.ingest_expire_after_missed_runs,
         )
-    run.boards_failed = sum(1 for f in failures if not f["error"].startswith("posting "))
+    run.boards_failed = sum(
+        1 for f in failures if not f["error"].startswith(("posting ", INCOMPLETE))
+    )
+    if any_incomplete:
+        streak = 1 + await _incomplete_streak(session, source)
+        if streak >= INCOMPLETE_ALERT_RUNS:
+            logger.error(
+                "fetch incomplete for several runs in a row: misses not counted, so jobs "
+                "past the cap do not expire",
+                extra={"source": source, "runs": streak},
+            )
     run.failures = failures
     if run.boards_ok == 0:
         run.status = "failed"
         run.error = "fetch: no board could be fetched"
+
+
+# Above this many jobs expired at once for removed boards, the run logs a warning: a
+# missing or broken companies file would otherwise expire most of the pool silently
+# (re-adding the boards revives unchanged jobs on the next run).
+REMOVED_BOARDS_WARN_JOBS = 200
+
+
+async def _expire_removed(session: AsyncSession, source: str, company_ids: list[uuid.UUID]) -> int:
+    removed = await expire_removed_boards(session, source, company_ids)
+    if removed > REMOVED_BOARDS_WARN_JOBS:
+        logger.warning(
+            "many jobs expired because their boards are no longer configured: "
+            "check the companies files",
+            extra={"source": source, "jobs": removed},
+        )
+    elif removed:
+        logger.info("jobs of removed boards expired", extra={"source": source, "jobs": removed})
+    return removed
+
+
+async def _incomplete_streak(session: AsyncSession, source: str) -> int:
+    """How many of the source's latest finished runs had an incomplete board, in a row."""
+    rows = await session.scalars(
+        select(IngestRun.failures)
+        .where(IngestRun.source == source, IngestRun.status.in_(("succeeded", "partial")))
+        .order_by(IngestRun.started_at.desc())
+        .limit(INCOMPLETE_ALERT_RUNS)
+    )
+    streak = 0
+    for failures in rows:
+        if not any(f.get("error", "").startswith(INCOMPLETE) for f in failures or []):
+            break
+        streak += 1
+    return streak
 
 
 async def _fetch_all(

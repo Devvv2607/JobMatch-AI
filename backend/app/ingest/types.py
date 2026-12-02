@@ -51,3 +51,8 @@ class BoardResult:
 
     board: str
     postings: list[RawPosting]
+    # False when the fetch stopped before the end of the board or feed (a page cap, a
+    # page that kept failing). Its postings are stored, but absence from it is no
+    # evidence a job closed: only a complete fetch may count misses toward expiry.
+    complete: bool = True
+    incomplete_reason: str | None = None

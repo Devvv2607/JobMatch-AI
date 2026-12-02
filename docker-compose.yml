@@ -70,10 +70,13 @@ x-backend: &backend
     INGEST_NEAR_DUPLICATE_CANONICAL_MIN: ${INGEST_NEAR_DUPLICATE_CANONICAL_MIN:-0.85}
     INGEST_NEAR_DUPLICATE_SAME_LOCATION_MIN: ${INGEST_NEAR_DUPLICATE_SAME_LOCATION_MIN:-0.97}
     REMOTIVE_MIN_INTERVAL_HOURS: ${REMOTIVE_MIN_INTERVAL_HOURS:-6}
+    HIMALAYAS_API_KEY: ${HIMALAYAS_API_KEY:-}
+    INGEST_STALE_ALERT_HOURS: ${INGEST_STALE_ALERT_HOURS:-26}
 
 services:
   db:
     image: pgvector/pgvector:pg16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-jobmatch}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jobmatch}
@@ -88,6 +91,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     # Append-only file, fsync once a second: queued tasks, the BM25 version key, quotas
     # and locks survive a restart (at most ~1 s of writes lost on a crash).
     command: ["redis-server", "--save", "", "--appendonly", "yes", "--appendfsync", "everysec"]
@@ -109,6 +113,7 @@ services:
 
   api:
     <<: *backend
+    restart: unless-stopped
     # The image's CMD plus --workers. Each worker loads its own copy of the models, and
     # writes its metrics under PROMETHEUS_MULTIPROC_DIR so /metrics sums all workers.
     command: ["sh", "-c", "rm -rf \"$$PROMETHEUS_MULTIPROC_DIR\" && mkdir -p \"$$PROMETHEUS_MULTIPROC_DIR\" && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log --no-proxy-headers --timeout-graceful-shutdown 20 --workers ${API_WORKERS:-3}"]
@@ -136,6 +141,9 @@ services:
 
   worker:
     <<: *backend
+    # 2026-11-29: the laptop hibernated mid-ingest and came back by an unclean reboot;
+    # db and redis restarted with Docker; the worker (no policy) stayed down until 12-02.
+    restart: unless-stopped
     volumes:
       - bm25data:/data/bm25
       # The daily backup (02:30 IST) writes here; same folder as `make backup`.

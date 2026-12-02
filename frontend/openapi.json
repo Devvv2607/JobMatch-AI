@@ -560,6 +560,32 @@
         "title": "Health",
         "type": "object"
       },
+      "IngestState": {
+        "properties": {
+          "last_success_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "last_success_at",
+          "stale"
+        ],
+        "title": "IngestState",
+        "type": "object"
+      },
       "JobSummary": {
         "properties": {
           "age_note": {
@@ -1018,6 +1044,16 @@
             },
             "title": "Checks",
             "type": "object"
+          },
+          "ingest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IngestState"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "enum": [
@@ -2476,7 +2512,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Readiness: Postgres and Redis both answer.",
+        "description": "Readiness: Postgres and Redis both answer. Also reports whether the last\nsuccessful ingest is older than INGEST_STALE_ALERT_HOURS (informational).",
         "operationId": "readyz_readyz_get",
         "responses": {
           "200": {

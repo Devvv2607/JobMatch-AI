@@ -661,15 +661,6 @@ companies:
     india_eligible: 2
     remote: 9
     name_check: board_from_index
-- name: Bio
-  ats: ashby
-  token: bio
-  discovered_via: commoncrawl
-  verified:
-    jobs: 11
-    india_eligible: 5
-    remote: 11
-    name_check: board_from_index
 - name: Bjakcareer
   ats: ashby
   token: bjakcareer
