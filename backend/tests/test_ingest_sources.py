@@ -217,6 +217,19 @@ async def test_only_a_404_is_board_not_found(adapter: Any) -> None:
         assert not isinstance(caught.value, BoardNotFoundError)
 
 
+async def test_lever_a_404_on_page_two_is_not_board_not_found() -> None:
+    full_page = [dict(fixture("lever_postings.json")[0], id=f"p-{i}") for i in range(PAGE_SIZE)]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        first = request.url.params["skip"] == "0"
+        return httpx.Response(200, json=full_page) if first else httpx.Response(404)
+
+    async with client(handler) as http:
+        with pytest.raises(SourceError, match="later page: HTTP 404") as caught:
+            await LeverAdapter().fetch(http, "cred", "CRED")
+    assert not isinstance(caught.value, BoardNotFoundError)
+
+
 async def test_a_404_on_a_later_page_is_not_board_not_found() -> None:
     async with client(lambda _: httpx.Response(404)) as http:
         with pytest.raises(BoardNotFoundError):
