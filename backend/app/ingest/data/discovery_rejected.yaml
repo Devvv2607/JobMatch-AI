@@ -1,0 +1,20 @@
+# Boards that discovery accepted but a review rejected. Discovery treats these as known
+# and never adds them to companies_discovered.yaml again. Hand-edited: one entry per board,
+# with the reason and the review date.
+rejected:
+- ats: workable
+  token: 360dialog-gmbh
+  reason: "its 1 India-eligible job is 'Support Specialist (EMEA) - Remote', read as worldwide from the description"
+  date: 2026-12-03
+- ats: recruitee
+  token: allshoretalent
+  reason: "LatAm/Pakistan staffing; 'Any, Punjab, Pakistan' (a 'Pakistan Only' job) read as India"
+  date: 2026-12-03
+- ats: recruitee
+  token: anywhereworks
+  reason: "US-only jobs ('Anywhere in, Ohio, United States') read as worldwide"
+  date: 2026-12-03
+- ats: workable
+  token: acclaro
+  reason: "locale-specific freelance translators (e.g. Spanish in Ecuador, Farsi in Afghanistan) read as worldwide from the description"
+  date: 2026-12-03

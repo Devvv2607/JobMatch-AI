@@ -22,6 +22,7 @@ from app.ingest.discover import (
     interleave,
     merge_discovered,
     parse_ats,
+    rejected_boards,
     same_company,
 )
 
@@ -166,3 +167,19 @@ async def test_a_commoncrawl_page_that_keeps_failing_is_skipped(
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         assert await commoncrawl_candidates(http, 2, ["workable"]) == []
     assert calls == discover.CC_ATTEMPTS  # page 0 failed: no later pages asked
+
+
+def test_rejected_boards_count_as_known(tmp_path: Path) -> None:
+    rejected = tmp_path / "rejected.yaml"
+    rejected.write_text(
+        "rejected:\n- {ats: workable, token: acme, reason: test, date: 2026-12-03}\n",
+        encoding="utf-8",
+    )
+    assert rejected_boards(rejected) == {("workable", "acme")}
+    assert rejected_boards(tmp_path / "missing.yaml") == set()
+    _, boards = discover._known_boards(tmp_path / "none.yaml", rejected)
+    assert ("workable", "acme") in boards
+
+
+def test_the_shipped_rejected_file_loads() -> None:
+    assert rejected_boards()  # the file exists and every entry has ats and token

@@ -110,6 +110,21 @@ Approved after #12 merged. One PR, started in a fresh session; stops for review.
    (`--ats workable,recruitee`, proposal above), run it for those two (~7 min estimate,
    network-bound) and review the accepted boards as usual.
 
+**Done on branch board-health (2026-12-03).** Cursor kept configured: its careers page
+lists no open roles, and no Ashby/Greenhouse/Lever board exists under `cursor` or
+`anysphere`. The 3×404 rule expires its jobs. Gone-board rule and `--ats` built. The
+discovery run (200 candidates, 326.8 s, docs/bench/discovery-commoncrawl-workable-recruitee.json)
+accepted 6; review kept 2 (Workable `2070health`, `accurant`) and rejected 4 into
+`discovery_rejected.yaml`.
+
+**Open, from that review: India-eligibility false positives** (each found on a real board;
+not fixed in board-health):
+- `Any, Punjab, Pakistan` (Recruitee location) is read as India: Punjab is matched as
+  an Indian state although the country is Pakistan.
+- `Anywhere in, Ohio, United States` (Recruitee) is read as worldwide.
+- A description saying "worldwide" makes a job worldwide even when its title or location
+  limits it (`Support Specialist (EMEA) - Remote`; Acclaro's locale-specific translators).
+
 ### Catch-up ingest of 2026-11-28: source findings (read-only, dev-setup)
 
 Run `94b960bc` (worker catch-up, 10:23-11:00 UTC, 2,229 s, 1,362 embedded, no errors).

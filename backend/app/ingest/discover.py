@@ -467,11 +467,22 @@ async def commoncrawl_candidates(
 # --- writing ----------------------------------------------------------------------------
 
 
+# Boards discovery accepted but a review rejected (e.g. jobs wrongly read as open to
+# India): treated as known, so a later run does not add them back.
+REJECTED_FILE = DISCOVERED_FILE.parent / "discovery_rejected.yaml"
+
+
+def rejected_boards(path: Path = REJECTED_FILE) -> set[tuple[str, str]]:
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else None
+    return {(str(r["ats"]), str(r["token"])) for r in (raw or {}).get("rejected") or []}
+
+
 def _known_boards(
-    discovered_path: Path = DISCOVERED_FILE,
+    discovered_path: Path = DISCOVERED_FILE, rejected_path: Path = REJECTED_FILE
 ) -> tuple[set[str], set[tuple[str, str]]]:
     entries = load_companies(COMPANIES_FILE, discovered_path)
-    return {company_slug(e.name) for e in entries}, {(e.ats, e.token) for e in entries}
+    boards = {(e.ats, e.token) for e in entries} | rejected_boards(rejected_path)
+    return {company_slug(e.name) for e in entries}, boards
 
 
 def merge_discovered(
@@ -507,7 +518,8 @@ def merge_discovered(
         added += 1
     header = (
         "# Boards found by `python -m app.ingest.discover` (yc-oss, Elevation Capital, Common\n"
-        "# Crawl), each verified live with at least one job open to a candidate in India.\n"
+        "# Crawl), each verified live with jobs open to a candidate in India (at least 5% of\n"
+        "# its jobs, or at least 20).\n"
         "# Generated: edit companies.yaml, not this file, to curate a company by hand.\n"
     )
     body = yaml.safe_dump({"companies": existing}, sort_keys=False, allow_unicode=True, width=100)
