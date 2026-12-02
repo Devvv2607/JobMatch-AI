@@ -5,6 +5,9 @@ that hire in India (or worldwide) in app/ingest/data/companies_discovered.yaml.
     python -m app.ingest.discover elevation     # Elevation Capital portfolio
     python -m app.ingest.discover commoncrawl   # board URLs in the Common Crawl URL index
     (each with --limit N to cap how many companies or boards are checked)
+    python -m app.ingest.discover commoncrawl --ats workable,recruitee --limit 200
+    (--ats: only those ATSs' index prefixes; candidates alternate between ATSs before
+    the limit, so one ATS cannot use it all)
 
 Sources and their terms (checked 2026-11-24, see docs/decisions/log.md):
 - yc-oss (https://yc-oss.github.io/api/companies/hiring.json): an unofficial dataset built
@@ -36,6 +39,7 @@ import re
 import sys
 import time
 import urllib.robotparser
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -95,8 +99,13 @@ CC_PREFIXES = {
     "ashby": ["jobs.ashbyhq.com/*"],
     "smartrecruiters": ["jobs.smartrecruiters.com/*"],
     "workable": ["apply.workable.com/*"],
-    "recruitee": ["*.recruitee.com"],
+    # Subdomains: a domain query (matchType=domain), which the index answers for
+    # recruitee.com (checked 2026-12-02); a leading-wildcard URL pattern is not needed.
+    "recruitee": ["recruitee.com"],
 }
+CC_DOMAIN_MATCH = {"recruitee"}
+# The index answers 502/504 under load (2026-12-02): a page is retried this many times.
+CC_ATTEMPTS = 3
 
 
 @dataclass
@@ -378,36 +387,75 @@ async def elevation_candidates(http: httpx.AsyncClient) -> list[Candidate]:
     return out
 
 
-async def commoncrawl_candidates(http: httpx.AsyncClient, pages_per_prefix: int) -> list[Candidate]:
+async def _cc_page(http: httpx.AsyncClient, params: dict[str, Any]) -> list[str] | None:
+    """One index page's URLs; None when the page does not exist or kept failing. 5xx and
+    network errors are retried (CC_ATTEMPTS, CC_DELAY_SECONDS apart, growing)."""
+    for attempt in range(CC_ATTEMPTS):
+        await asyncio.sleep(CC_DELAY_SECONDS * (attempt + 1))
+        try:
+            response = await http.get(CC_INDEX, params=params, timeout=60)
+        except httpx.HTTPError:
+            continue
+        if response.status_code >= 500:
+            continue
+        if response.status_code != 200:
+            return None  # e.g. 400/404 past the last page
+        urls = []
+        for line in response.text.splitlines():
+            try:
+                urls.append(str(json.loads(line)["url"]))
+            except (ValueError, KeyError, TypeError):
+                continue
+        return urls
+    logger.warning("common crawl index page kept failing", extra={"params": params})
+    return None
+
+
+def interleave(candidates: list[Candidate]) -> list[Candidate]:
+    """Round-robin by ATS, each ATS in its own order, so a --limit is shared between ATSs
+    instead of going to whichever comes first in CC_PREFIXES."""
+    by_ats: dict[str, list[Candidate]] = {}
+    for c in candidates:
+        by_ats.setdefault(c.board[0] if c.board else "", []).append(c)
+    queues = list(by_ats.values())
+    out: list[Candidate] = []
+    for i in range(max((len(q) for q in queues), default=0)):
+        out.extend(q[i] for q in queues if i < len(q))
+    return out
+
+
+async def commoncrawl_candidates(
+    http: httpx.AsyncClient, pages_per_prefix: int, ats_filter: Sequence[str] | None = None
+) -> list[Candidate]:
     tokens: dict[tuple[str, str], None] = {}
     for ats, prefixes in CC_PREFIXES.items():
+        if ats_filter is not None and ats not in ats_filter:
+            continue
         pattern = dict(BOARD_URLS)[ats]
         for prefix in prefixes:
             for page in range(pages_per_prefix):
-                await asyncio.sleep(CC_DELAY_SECONDS)
-                try:
-                    response = await http.get(
-                        CC_INDEX,
-                        params={"url": prefix, "output": "json", "fl": "url", "page": page},
-                        timeout=60,
-                    )
-                except httpx.HTTPError:
+                params: dict[str, Any] = {
+                    "url": prefix,
+                    "output": "json",
+                    "fl": "url",
+                    "page": page,
+                }
+                if ats in CC_DOMAIN_MATCH:
+                    params["matchType"] = "domain"
+                urls = await _cc_page(http, params)
+                if urls is None:
                     break
-                if response.status_code != 200:
-                    break
-                for line in response.text.splitlines():
-                    try:
-                        url = json.loads(line)["url"]
-                    except (ValueError, KeyError):
-                        continue
+                for url in urls:
                     for token in pattern.findall(url):
                         token = token.strip(".")
                         if token.lower() not in _NOT_TOKENS:
                             tokens[(ats, token if ats == "ashby" else token.lower())] = None
-    return [
-        Candidate(name=token, board=(ats, token), discovered_via="commoncrawl")
-        for ats, token in tokens
-    ]
+    return interleave(
+        [
+            Candidate(name=token, board=(ats, token), discovered_via="commoncrawl")
+            for ats, token in tokens
+        ]
+    )
 
 
 # --- writing ----------------------------------------------------------------------------
@@ -473,7 +521,13 @@ async def _company_name(http: httpx.AsyncClient, ats: str, token: str) -> str:
     return token.replace("-", " ").replace("_", " ").title()
 
 
-async def run(source: str, limit: int | None, pages_per_prefix: int, report_dir: Path) -> int:
+async def run(
+    source: str,
+    limit: int | None,
+    pages_per_prefix: int,
+    report_dir: Path,
+    ats_filter: Sequence[str] | None = None,
+) -> int:
     settings = get_settings()
     funnel = Funnel(source)
     started = time.perf_counter()
@@ -484,7 +538,7 @@ async def run(source: str, limit: int | None, pages_per_prefix: int, report_dir:
         elif source == "elevation":
             candidates = await elevation_candidates(http)
         else:
-            candidates = await commoncrawl_candidates(http, pages_per_prefix)
+            candidates = await commoncrawl_candidates(http, pages_per_prefix, ats_filter)
         fresh = [
             c
             for c in candidates
@@ -530,7 +584,21 @@ async def run(source: str, limit: int | None, pages_per_prefix: int, report_dir:
     added = await asyncio.to_thread(merge_discovered, accepted)
     funnel.seconds = round(time.perf_counter() - started, 1)
     report = {**asdict(funnel), "added_to_companies_discovered": added}
-    await asyncio.to_thread(_write_report, report_dir, source, report)
+    if ats_filter:
+        report["ats"] = list(ats_filter)
+        report["accepted"] = [
+            {
+                "name": v.name,
+                "ats": v.ats,
+                "token": v.token,
+                "jobs": v.jobs,
+                "india_eligible": v.india_eligible,
+                "name_check": v.name_check,
+            }
+            for _, v in accepted
+        ]
+    name = source + ("-" + "-".join(ats_filter) if ats_filter else "")
+    await asyncio.to_thread(_write_report, report_dir, name, report)
     print(json.dumps(report, indent=2))
     return 0
 
@@ -540,18 +608,38 @@ def _write_report(report_dir: Path, source: str, report: dict[str, Any]) -> None
     (report_dir / f"discovery-{source}.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
+def parse_ats(value: str) -> list[str]:
+    names = [n.strip().lower() for n in value.split(",") if n.strip()]
+    unknown = [n for n in names if n not in CC_PREFIXES]
+    if unknown or not names:
+        raise argparse.ArgumentTypeError(
+            f"unknown ATS {unknown or value!r}; choose from {','.join(CC_PREFIXES)}"
+        )
+    return names
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.ingest.discover")
     parser.add_argument("source", choices=["yc", "elevation", "commoncrawl"])
     parser.add_argument("--limit", type=int, default=None, help="check at most N candidates")
     parser.add_argument("--pages-per-prefix", type=int, default=2, help="Common Crawl pages")
     parser.add_argument("--report-dir", type=Path, default=Path("discovery-reports"))
+    parser.add_argument(
+        "--ats",
+        type=parse_ats,
+        default=None,
+        help=f"commoncrawl only: comma-separated, from {','.join(CC_PREFIXES)}",
+    )
     args = parser.parse_args(argv)
+    if args.ats and args.source != "commoncrawl":
+        parser.error("--ats applies to commoncrawl only")
     configure_logging(get_settings().log_level)
 
     async def go() -> int:
         try:
-            return await run(args.source, args.limit, args.pages_per_prefix, args.report_dir)
+            return await run(
+                args.source, args.limit, args.pages_per_prefix, args.report_dir, args.ats
+            )
         finally:
             await redis.aclose()
 

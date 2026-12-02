@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx
 from sqlalchemy import select, update
@@ -29,7 +30,13 @@ from app.ingest.embed import (
 from app.ingest.normalise import NormalisedJob, normalise
 from app.ingest.sources.adzuna import AdzunaAdapter
 from app.ingest.sources.ashby import AshbyAdapter
-from app.ingest.sources.base import USER_AGENT, Adapter, SourceError
+from app.ingest.sources.base import (
+    BOARD_NOT_FOUND,
+    USER_AGENT,
+    Adapter,
+    BoardNotFoundError,
+    SourceError,
+)
 from app.ingest.sources.greenhouse import GreenhouseAdapter
 from app.ingest.sources.himalayas import HimalayasAdapter
 from app.ingest.sources.lever import LeverAdapter
@@ -38,6 +45,7 @@ from app.ingest.sources.remotive import RemotiveAdapter
 from app.ingest.sources.smartrecruiters import SmartRecruitersAdapter
 from app.ingest.sources.workable import WorkableAdapter
 from app.ingest.store import (
+    expire_gone_board,
     expire_removed_boards,
     expire_unseen_since,
     mark_stale,
@@ -103,6 +111,11 @@ INCOMPLETE = "incomplete: "
 # in a row (the current one included) is logged as an error: jobs past the cap may be
 # closed and never expire until a complete fetch.
 INCOMPLETE_ALERT_RUNS = 3
+# A board whose own URL returns HTTP 404 on this many runs of its source in a row (the
+# current one included) is gone: its jobs expire, and it no longer counts as a failed
+# board. Only a 404 counts; a timeout, a 5xx or a successful fetch ends the streak. The
+# board stays configured and is still fetched, so it revives if it comes back.
+GONE_AFTER_NOT_FOUND_RUNS = 3
 
 
 @dataclass
@@ -374,12 +387,16 @@ async def _fetch_and_store(
 
     ok_company_ids: list[uuid.UUID] = []
     index = await CompanyIndex.load(session) if source in FEED_SOURCES else None
-    failures: list[dict[str, str]] = []
+    failures: list[dict[str, Any]] = []
+    not_found: list[tuple[dict[str, Any], Company]] = []
     any_incomplete = False
     to_store: list[tuple[NormalisedJob, uuid.UUID]] = []
     for (board, company), result in zip(boards, results, strict=True):
         if isinstance(result, SourceError):
-            failures.append({"board": board, "error": str(result)})
+            entry: dict[str, Any] = {"board": board, "error": str(result)}
+            failures.append(entry)
+            if isinstance(result, BoardNotFoundError) and company is not None:
+                not_found.append((entry, company))
             continue
         run.boards_ok += 1
         if not result.complete:
@@ -423,8 +440,12 @@ async def _fetch_and_store(
             None if source in FEED_SOURCES else ok_company_ids,
             settings.ingest_expire_after_missed_runs,
         )
+    if not_found:
+        run.expired += await _handle_not_found(session, source, not_found, run)
     run.boards_failed = sum(
-        1 for f in failures if not f["error"].startswith(("posting ", INCOMPLETE))
+        1
+        for f in failures
+        if not f["error"].startswith(("posting ", INCOMPLETE)) and not f.get("gone")
     )
     if any_incomplete:
         streak = 1 + await _incomplete_streak(session, source)
@@ -457,6 +478,65 @@ async def _expire_removed(session: AsyncSession, source: str, company_ids: list[
     elif removed:
         logger.info("jobs of removed boards expired", extra={"source": source, "jobs": removed})
     return removed
+
+
+async def _handle_not_found(
+    session: AsyncSession,
+    source: str,
+    not_found: list[tuple[dict[str, Any], Company]],
+    run: IngestRun,
+) -> int:
+    """Counts each 404 board's streak of 404 runs; a board at GONE_AFTER_NOT_FOUND_RUNS is
+    gone: its jobs expire and its failures entry says so. Returns the jobs expired."""
+    streaks = await _not_found_streaks(session, source, {e["board"] for e, _ in not_found})
+    expired = 0
+    gone: list[str] = []
+    for entry, company in not_found:
+        runs = 1 + streaks.get(entry["board"], 0)
+        entry["not_found_runs"] = runs
+        if runs < GONE_AFTER_NOT_FOUND_RUNS:
+            continue
+        entry["gone"] = True
+        jobs = await expire_gone_board(session, source, company.id)
+        entry["expired"] = jobs
+        expired += jobs
+        gone.append(entry["board"])
+        logger.warning(
+            "board gone: HTTP 404 on several runs in a row; its jobs expired",
+            extra={"source": source, "board": entry["board"], "runs": runs, "expired": jobs},
+        )
+    if gone:
+        run.note = (
+            f"gone (HTTP 404 for {GONE_AFTER_NOT_FOUND_RUNS}+ runs in a row): " + ", ".join(gone)
+        )[:500]
+    return expired
+
+
+async def _not_found_streaks(
+    session: AsyncSession, source: str, boards: set[str]
+) -> dict[str, int]:
+    """For each board, how many of the source's latest finished runs (before this one)
+    recorded it as not found (HTTP 404), in a row. Any other outcome ends the streak: the
+    board fetched, another error, or absent from the run (not configured then)."""
+    rows = await session.scalars(
+        select(IngestRun.failures)
+        .where(
+            IngestRun.source == source,
+            IngestRun.status.in_(("succeeded", "partial", "failed")),
+        )
+        .order_by(IngestRun.started_at.desc())
+        .limit(GONE_AFTER_NOT_FOUND_RUNS - 1)
+    )
+    streaks = dict.fromkeys(boards, 0)
+    open_ = set(boards)
+    for failures in rows:
+        missing = {f.get("board") for f in failures or [] if f.get("error") == BOARD_NOT_FOUND}
+        for board in list(open_):
+            if board in missing:
+                streaks[board] += 1
+            else:
+                open_.discard(board)
+    return streaks
 
 
 async def _incomplete_streak(session: AsyncSession, source: str) -> int:

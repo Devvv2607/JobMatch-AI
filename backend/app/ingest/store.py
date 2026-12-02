@@ -219,6 +219,19 @@ async def expire_removed_boards(
     return len(result.all())
 
 
+async def expire_gone_board(session: AsyncSession, source: str, company_id: uuid.UUID) -> int:
+    """Expires the jobs of one board found gone (HTTP 404 for several runs in a row). A
+    failed fetch counts no misses, so without this they would stay live for ever. If the
+    board comes back, the next fetch revives the jobs it still lists."""
+    result = await session.execute(
+        update(Job)
+        .where(Job.source == source, Job.company_id == company_id, Job.status != "expired")
+        .values(status="expired")
+        .returning(Job.id)
+    )
+    return len(result.all())
+
+
 async def expire_unseen_since(session: AsyncSession, source: str, cutoff: datetime) -> int:
     """Expires the source's jobs not seen since `cutoff` (for search-result sources, where
     a job missing from one run's results has not necessarily closed)."""

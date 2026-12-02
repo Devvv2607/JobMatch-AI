@@ -1,10 +1,16 @@
 """Board discovery helpers: reading board links, token guesses, the same-company check,
-and writing companies_discovered.yaml. No network."""
+writing companies_discovered.yaml, and the Common Crawl
+index query (mocked HTTP). No network."""
 
+import argparse
+import json
 from pathlib import Path
 
+import httpx
+import pytest
 import yaml
 
+from app.ingest import discover
 from app.ingest.companies import load_companies
 from app.ingest.discover import (
     Candidate,
@@ -12,7 +18,10 @@ from app.ingest.discover import (
     _domain_root,
     _token_variants,
     boards_in,
+    commoncrawl_candidates,
+    interleave,
     merge_discovered,
+    parse_ats,
     same_company,
 )
 
@@ -87,3 +96,73 @@ def test_merge_writes_a_loadable_file_and_skips_known_boards(tmp_path: Path) -> 
     loaded = {e.name: e for e in load_companies(discovered_path=path)}
     assert loaded["Bolna AI"].ats == "ashby" and loaded["Bolna AI"].discovered_via == "yc-oss"
     assert merge_discovered(accepted, path) == 0  # idempotent
+
+
+def cc(ats: str, token: str) -> Candidate:
+    return Candidate(name=token, board=(ats, token), discovered_via="commoncrawl")
+
+
+def test_interleave_shares_the_limit_between_ats() -> None:
+    order = [cc("workable", "a"), cc("workable", "b"), cc("workable", "c"), cc("recruitee", "x")]
+    assert [c.name for c in interleave(order)] == ["a", "x", "b", "c"]
+    assert interleave([]) == []
+
+
+def test_ats_option_takes_known_names_only() -> None:
+    assert parse_ats("Workable, recruitee") == ["workable", "recruitee"]
+    for bad in ("workday", "", ","):
+        with pytest.raises(argparse.ArgumentTypeError):
+            parse_ats(bad)
+    with pytest.raises(SystemExit):
+        discover.main(["yc", "--ats", "workable"])  # --ats is for commoncrawl only
+
+
+async def test_commoncrawl_asks_only_the_chosen_ats_and_retries_5xx(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(discover, "CC_DELAY_SECONDS", 0)
+    seen: list[dict[str, str]] = []
+    failed_once: set[str] = set()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        params = dict(request.url.params)
+        seen.append(params)
+        if params["page"] != "0":
+            return httpx.Response(400)  # past the last page
+        if params["url"] == "recruitee.com" and "recruitee" not in failed_once:
+            failed_once.add("recruitee")
+            return httpx.Response(504)
+        lines = {
+            "apply.workable.com/*": [
+                "https://apply.workable.com/acme/j/1",
+                "https://apply.workable.com/api/x",
+            ],
+            "recruitee.com": ["https://initech.recruitee.com/o/dev", "https://www.recruitee.com/"],
+        }[params["url"]]
+        return httpx.Response(200, text="\n".join(json.dumps({"url": u}) for u in lines))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        found = await commoncrawl_candidates(http, 2, ["workable", "recruitee"])
+
+    assert [c.board for c in found] == [("workable", "acme"), ("recruitee", "initech")]
+    assert {p["url"] for p in seen} == {"apply.workable.com/*", "recruitee.com"}
+    assert all(p.get("matchType") == "domain" for p in seen if p["url"] == "recruitee.com")
+    assert all("matchType" not in p for p in seen if p["url"] != "recruitee.com")
+    recruitee_page0 = [p for p in seen if p["url"] == "recruitee.com" and p["page"] == "0"]
+    assert len(recruitee_page0) == 2  # the 504 was retried
+
+
+async def test_a_commoncrawl_page_that_keeps_failing_is_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(discover, "CC_DELAY_SECONDS", 0)
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(502)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        assert await commoncrawl_candidates(http, 2, ["workable"]) == []
+    assert calls == discover.CC_ATTEMPTS  # page 0 failed: no later pages asked

@@ -15,7 +15,7 @@ from app.core.config import Settings, get_settings
 from app.core.db import SessionLocal
 from app.ingest.companies import CompanyEntry
 from app.ingest.runner import RunSummary, run_ingest
-from app.ingest.sources.base import SourceError
+from app.ingest.sources.base import BOARD_NOT_FOUND, BoardNotFoundError, SourceError
 from app.ingest.types import BoardResult, RawPosting
 from app.models import Company, IngestRun, Job
 
@@ -235,6 +235,142 @@ async def test_a_failed_board_fetch_does_not_count_as_a_miss(
     assert (run.status, run.boards_ok, run.boards_failed) == ("partial", 1, 1)
     assert run.error == "fetch: 1 boards failed"
     assert run.failures == [{"board": "acme", "error": "HTTP 503"}]
+
+
+async def test_a_board_that_404s_on_three_runs_in_a_row_is_gone_and_its_jobs_expire(
+    adapters: dict[str, ScriptedAdapter], session: AsyncSession
+) -> None:
+    gh = adapters["greenhouse"]
+    globex = [raw("9", company_name="Globex")]
+    gh.boards = {"acme": [raw("1"), raw("2")], "globex": globex}
+    embedder = CountingEmbedder()
+    await ingest(adapters, embedder, T0)
+
+    gh.boards = {"acme": BoardNotFoundError(), "globex": globex}
+    for n in (1, 2):
+        summary = await ingest(adapters, embedder, T0 + timedelta(hours=12 * n))
+        run = summary.sources["greenhouse"]
+        assert run.failures == [{"board": "acme", "error": BOARD_NOT_FOUND, "not_found_runs": n}]
+        assert (run.status, run.boards_failed, run.expired, run.note) == ("partial", 1, 0, None)
+        rows = await jobs(session)
+        assert (rows["1"].status, rows["1"].missed_runs) == ("live", 0)
+
+    summary = await ingest(adapters, embedder, T0 + timedelta(hours=36))
+    run = summary.sources["greenhouse"]
+    assert run.failures == [
+        {
+            "board": "acme",
+            "error": BOARD_NOT_FOUND,
+            "not_found_runs": 3,
+            "gone": True,
+            "expired": 2,
+        }
+    ]
+    # Gone is reported, not a failure: the source is no longer partial for ever.
+    assert (run.status, run.boards_failed, run.boards_ok, run.expired) == ("succeeded", 0, 1, 2)
+    assert run.note == "gone (HTTP 404 for 3+ runs in a row): acme"
+    rows = await jobs(session)
+    assert (rows["1"].status, rows["2"].status, rows["9"].status) == ("expired", "expired", "live")
+
+    # Still gone on the next run (nothing left to expire); still fetched.
+    calls = gh.calls
+    summary = await ingest(adapters, embedder, T0 + timedelta(hours=48))
+    assert gh.calls == calls + 2
+    run = summary.sources["greenhouse"]
+    assert (run.failures[0]["not_found_runs"], run.failures[0]["expired"], run.expired) == (3, 0, 0)
+
+    # The board comes back: the jobs it still lists revive.
+    gh.boards = {"acme": [raw("1")], "globex": globex}
+    summary = await ingest(adapters, embedder, T0 + timedelta(hours=60))
+    run = summary.sources["greenhouse"]
+    assert (run.status, run.failures, run.note) == ("succeeded", [], None)
+    rows = await jobs(session)
+    assert (rows["1"].status, rows["2"].status) == ("live", "expired")
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        SourceError("request failed: ReadTimeout"),
+        SourceError("HTTP 503"),
+        SourceError("HTTP 500"),
+        None,  # fetched fine
+    ],
+)
+async def test_only_404s_in_a_row_count_toward_gone(
+    adapters: dict[str, ScriptedAdapter], session: AsyncSession, other: SourceError | None
+) -> None:
+    gh = adapters["greenhouse"]
+    globex = [raw("9", company_name="Globex")]
+    gh.boards = {"acme": [raw("1")], "globex": globex}
+    embedder = CountingEmbedder()
+    await ingest(adapters, embedder, T0)
+
+    # 404, 404, then a timeout / 5xx / success, then 404, 404: never 3 in a row.
+    sequence: list[SourceError | None] = [
+        BoardNotFoundError(),
+        BoardNotFoundError(),
+        other,
+        BoardNotFoundError(),
+        BoardNotFoundError(),
+    ]
+    for n, outcome in enumerate(sequence, start=1):
+        gh.boards = {"acme": outcome if outcome else [raw("1")], "globex": globex}
+        summary = await ingest(adapters, embedder, T0 + timedelta(hours=12 * n))
+
+    run = summary.sources["greenhouse"]
+    assert run.failures == [{"board": "acme", "error": BOARD_NOT_FOUND, "not_found_runs": 2}]
+    assert (run.status, run.boards_failed, run.note) == ("partial", 1, None)
+    assert (await jobs(session))["1"].status == "live"
+
+
+async def test_a_404_streak_from_runs_before_the_rule_counts(
+    adapters: dict[str, ScriptedAdapter], session: AsyncSession
+) -> None:
+    """Runs recorded before the rule existed have the same error text and no
+    not_found_runs: they count toward the streak (Ashby `cursor`, 2026-12-02)."""
+    gh = adapters["greenhouse"]
+    globex = [raw("9", company_name="Globex")]
+    gh.boards = {"acme": [raw("1")], "globex": globex}
+    embedder = CountingEmbedder()
+    await ingest(adapters, embedder, T0)
+    gh.boards = {"acme": SourceError(BOARD_NOT_FOUND), "globex": globex}  # an old-style error
+    for n in (1, 2):
+        await ingest(adapters, embedder, T0 + timedelta(hours=12 * n))
+    stored = await session.scalars(
+        select(IngestRun.failures).where(IngestRun.source == "greenhouse")
+    )
+    assert [{"board": "acme", "error": BOARD_NOT_FOUND}] in list(stored)
+
+    gh.boards = {"acme": BoardNotFoundError(), "globex": globex}
+    summary = await ingest(adapters, embedder, T0 + timedelta(hours=36))
+    assert summary.sources["greenhouse"].failures[0]["gone"] is True
+    assert (await jobs(session))["1"].status == "expired"
+
+
+async def test_a_404_on_another_source_does_not_count(
+    adapters: dict[str, ScriptedAdapter], session: AsyncSession
+) -> None:
+    """The streak is per source: the same token 404ing on Lever is a different board."""
+    adapters["greenhouse"].boards = {"acme": [raw("1")]}
+    adapters["lever"].boards = {"acme": BoardNotFoundError()}
+    companies = [*COMPANIES, CompanyEntry("Acme Robotics", "lever", "acme", ())]
+    embedder = CountingEmbedder()
+    for hours in (0, 12, 24):
+        async with httpx.AsyncClient() as http:
+            await run_ingest(
+                SessionLocal,
+                http,
+                embedder,
+                companies,
+                get_settings(),
+                sources=("lever",),
+                adapters=adapters,
+                now=T0 + timedelta(hours=hours),
+            )
+    adapters["greenhouse"].boards = {"acme": BoardNotFoundError()}
+    summary = await ingest(adapters, embedder, T0 + timedelta(hours=36))
+    assert summary.sources["greenhouse"].failures[0]["not_found_runs"] == 1
 
 
 async def test_a_source_where_every_board_failed_is_marked_failed(

@@ -59,8 +59,8 @@ backup:    ## pg_dump (custom format) of the database into backups/ (gitignored)
 backup-check: ## Restore the newest backup into a scratch database and compare row counts
 	sh ops/backup.sh check
 
-discover:  ## Find and verify more ATS boards: make discover SOURCE=yc|elevation|commoncrawl
-	docker compose run --rm -v ./backend/app/ingest/data:/app/app/ingest/data -v ./docs/bench:/out ingest python -m app.ingest.discover $(SOURCE) --report-dir /out
+discover:  ## Find and verify more ATS boards: make discover SOURCE=yc|elevation|commoncrawl [ARGS="--ats workable,recruitee --limit 200"]
+	MSYS_NO_PATHCONV=1 docker compose run --rm --no-deps -v ./backend/app:/app/app -v ./docs/bench:/out ingest python -m app.ingest.discover $(SOURCE) $(ARGS) --report-dir /out
 
 dedup-review: ## Sample 50 near-duplicate pairs from the live pool for hand review (read-only)
 	docker compose run --rm --no-deps -v ./docs/bench:/out ingest python -m scripts.dedup_review --out /out/dedup-review.md
