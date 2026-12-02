@@ -72,6 +72,15 @@ range (max $197,010), while the newer opening's $218,900 survives only on the hi
   IST (06:02 UTC); db and redis restarted (unless-stopped, set by `docker update`), the
   worker had no policy and was left `Exited (255)`, not OOM-killed. The worker was down
   from 2026-11-29 to 2026-12-02 (3 days); no ingest succeeded after 2026-11-28 (4 days). The 2026-11-27 stop was not re-examined.
+- **Removed boards** (found by the 2026-12-02 run, docs/bench/ingest-full-sweep-2026-12-02.md):
+  `sync_companies` returned every company with a board token in the table, so `bio` was
+  still fetched after its removal. Fixed: only configured boards are fetched, and jobs of
+  a removed board expire.
+- **Open, proposal: a board that 404s for N runs in a row is gone.** Ashby `cursor` is
+  configured and returned 404 on 2026-12-02 with 87 live jobs; a failed board counts no
+  misses, so they never expire. Options: expire a board's jobs after N (e.g. 3) runs of
+  404 (not timeouts), reported in the run; or re-verify the board by hand (Cursor may have
+  moved ATS) and edit the config, which now expires its jobs.
 - **Incremental Himalayas: dropped** (below). Every run stays a full sweep; see
   docs/bench/himalayas-order-2026-12-02.md.
 - **Workable / Recruitee, proposal (not built)**: the Common Crawl index has candidates

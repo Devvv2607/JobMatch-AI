@@ -959,3 +959,84 @@ async def test_the_request_counter_is_removed_when_a_source_fails(session: Async
         )
         assert http.event_hooks["response"] == []
     assert summary.sources["greenhouse"].status == "failed"
+
+
+async def test_a_board_removed_from_the_config_is_not_fetched_and_its_jobs_expire(
+    adapters: dict[str, ScriptedAdapter], session: AsyncSession
+) -> None:
+    gh = adapters["greenhouse"]
+    gh.boards = {"acme": [raw("1")], "globex": [raw("9", company_name="Globex")]}
+    embedder = CountingEmbedder()
+    await ingest(adapters, embedder, T0)
+    calls = gh.calls
+
+    async with httpx.AsyncClient() as http:
+        summary = await run_ingest(
+            SessionLocal,
+            http,
+            embedder,
+            COMPANIES[:1],  # Globex taken out of the config
+            get_settings(),
+            sources=("greenhouse",),
+            adapters=adapters,
+            now=T0 + timedelta(hours=12),
+        )
+    assert gh.calls == calls + 1  # only Acme fetched
+    rows = await jobs(session)
+    assert (rows["9"].status, rows["1"].status) == ("expired", "live")
+    run = summary.sources["greenhouse"]
+    assert (run.expired, run.boards_ok, run.status) == (1, 1, "succeeded")
+
+
+async def test_removing_the_last_board_of_a_source_expires_its_jobs_and_re_adding_revives_them(
+    adapters: dict[str, ScriptedAdapter], session: AsyncSession
+) -> None:
+    lever = adapters["lever"]
+    lever.boards = {"initech": [raw("L1", source="lever", company_name="Initech")]}
+    initech = CompanyEntry("Initech", "lever", "initech", ())
+    embedder = CountingEmbedder()
+
+    async def run(companies: list[CompanyEntry], hours: int) -> RunSummary:
+        async with httpx.AsyncClient() as http:
+            return await run_ingest(
+                SessionLocal,
+                http,
+                embedder,
+                companies,
+                get_settings(),
+                sources=("lever",),
+                adapters=adapters,
+                now=T0 + timedelta(hours=hours),
+            )
+
+    await run([*COMPANIES, initech], 0)
+    gone = await run(COMPANIES, 12)  # Initech removed: lever has no board left
+    assert (gone.sources["lever"].status, gone.sources["lever"].expired) == ("skipped", 1)
+    assert (await jobs(session))["L1"].status == "expired"
+
+    await run([*COMPANIES, initech], 24)
+    assert (await jobs(session))["L1"].status == "live"
+
+
+async def test_the_same_token_on_two_ats_is_two_boards(
+    adapters: dict[str, ScriptedAdapter], session: AsyncSession
+) -> None:
+    adapters["greenhouse"].boards = {"acme": [raw("G1")]}
+    adapters["lever"].boards = {"acme": [raw("L1", source="lever", company_name="Acme Robotics")]}
+    companies = [*COMPANIES, CompanyEntry("Acme Robotics", "lever", "acme", ())]
+    embedder = CountingEmbedder()
+    for hours in (0, 12, 24):
+        async with httpx.AsyncClient() as http:
+            await run_ingest(
+                SessionLocal,
+                http,
+                embedder,
+                companies,
+                get_settings(),
+                sources=("greenhouse", "lever"),
+                adapters=adapters,
+                now=T0 + timedelta(hours=hours),
+            )
+    rows = await jobs(session)
+    assert (rows["G1"].status, rows["L1"].status) == ("live", "live")
+    assert adapters["lever"].calls == 3

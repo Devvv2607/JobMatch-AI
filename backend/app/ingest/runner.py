@@ -37,7 +37,13 @@ from app.ingest.sources.recruitee import RecruiteeAdapter
 from app.ingest.sources.remotive import RemotiveAdapter
 from app.ingest.sources.smartrecruiters import SmartRecruitersAdapter
 from app.ingest.sources.workable import WorkableAdapter
-from app.ingest.store import expire_unseen_since, mark_stale, record_misses, upsert_jobs
+from app.ingest.store import (
+    expire_removed_boards,
+    expire_unseen_since,
+    mark_stale,
+    record_misses,
+    upsert_jobs,
+)
 from app.ingest.types import BoardResult
 from app.models import Company, IngestRun
 from app.retrieval.bm25 import rebuild as rebuild_bm25
@@ -155,12 +161,12 @@ async def run_ingest(
 
     async with sessionmaker() as session:
         await _mark_interrupted_runs(session, now)
-        by_token = await sync_companies(session, companies)
+        by_board = await sync_companies(session, companies)
         await session.commit()
 
     for source in sources:
         summary.sources[source] = await _run_source(
-            sessionmaker, http, adapters[source], source, by_token, settings, summary.run_id, now
+            sessionmaker, http, adapters[source], source, by_board, settings, summary.run_id, now
         )
 
     embedded_by_source: dict[str, int] = {}
@@ -264,7 +270,7 @@ async def _run_source(
     http: httpx.AsyncClient,
     adapter: Adapter,
     source: str,
-    by_token: dict[str, Company],
+    by_board: dict[tuple[str, str], Company],
     settings: Settings,
     run_id: uuid.UUID,
     now: datetime,
@@ -305,7 +311,7 @@ async def _run_source(
         counts = HttpCounts()
         http.event_hooks["response"].append(counts.on_response)
         try:
-            await _fetch_and_store(session, http, adapter, source, by_token, settings, run, now)
+            await _fetch_and_store(session, http, adapter, source, by_board, settings, run, now)
             await session.commit()
         except Exception as exc:
             await session.rollback()
@@ -345,7 +351,7 @@ async def _fetch_and_store(
     http: httpx.AsyncClient,
     adapter: Adapter,
     source: str,
-    by_token: dict[str, Company],
+    by_board: dict[tuple[str, str], Company],
     settings: Settings,
     run: IngestRun,
     now: datetime,
@@ -353,8 +359,12 @@ async def _fetch_and_store(
     boards: list[tuple[str, Company | None]] = (
         [(source, None)]
         if source in FEED_SOURCES
-        else [(token, c) for token, c in by_token.items() if c.ats == source]
+        else [(token, c) for (ats, token), c in by_board.items() if ats == source]
     )
+    if source not in FEED_SOURCES:
+        # Boards taken out of the config are no longer fetched: their jobs expire now
+        # (all of the source's jobs when no board is left).
+        run.expired = await _expire_removed(session, source, [c.id for _, c in boards if c])
     if not boards:
         # Nothing configured for this ATS (e.g. discovery found no Workable boards): not
         # a failure, and no misses may be counted.
@@ -406,7 +416,7 @@ async def _fetch_and_store(
     elif run.boards_ok and not (source in FEED_SOURCES and any_incomplete):
         # Only complete fetches count misses: a whole feed sweep, or each board fetched to
         # its end (ok_company_ids leaves out failed and incomplete boards).
-        run.expired = await record_misses(
+        run.expired += await record_misses(
             session,
             source,
             seen,
@@ -428,6 +438,25 @@ async def _fetch_and_store(
     if run.boards_ok == 0:
         run.status = "failed"
         run.error = "fetch: no board could be fetched"
+
+
+# Above this many jobs expired at once for removed boards, the run logs a warning: a
+# missing or broken companies file would otherwise expire most of the pool silently
+# (re-adding the boards revives unchanged jobs on the next run).
+REMOVED_BOARDS_WARN_JOBS = 200
+
+
+async def _expire_removed(session: AsyncSession, source: str, company_ids: list[uuid.UUID]) -> int:
+    removed = await expire_removed_boards(session, source, company_ids)
+    if removed > REMOVED_BOARDS_WARN_JOBS:
+        logger.warning(
+            "many jobs expired because their boards are no longer configured: "
+            "check the companies files",
+            extra={"source": source, "jobs": removed},
+        )
+    elif removed:
+        logger.info("jobs of removed boards expired", extra={"source": source, "jobs": removed})
+    return removed
 
 
 async def _incomplete_streak(session: AsyncSession, source: str) -> int:

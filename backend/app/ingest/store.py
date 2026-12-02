@@ -204,6 +204,21 @@ async def record_misses(
     return len(result.all())
 
 
+async def expire_removed_boards(
+    session: AsyncSession, source: str, configured_company_ids: list[uuid.UUID]
+) -> int:
+    """Expires the source's jobs whose board is no longer configured: it is not fetched
+    any more, so they could never be seen again or count a miss. An empty list means the
+    source has no configured board left: every job of the source expires."""
+    scope = [Job.source == source, Job.status != "expired"]
+    if configured_company_ids:
+        scope.append(Job.company_id.not_in(configured_company_ids))
+    result = await session.execute(
+        update(Job).where(*scope).values(status="expired").returning(Job.id)
+    )
+    return len(result.all())
+
+
 async def expire_unseen_since(session: AsyncSession, source: str, cutoff: datetime) -> int:
     """Expires the source's jobs not seen since `cutoff` (for search-result sources, where
     a job missing from one run's results has not necessarily closed)."""
