@@ -20,7 +20,8 @@ from app.core.db import engine
 from app.core.errors import install_error_handlers
 from app.core.logging import JsonFormatter, request_id_var
 from app.core.middleware import RequestContextMiddleware
-from app.models import Base, RefreshToken
+from app.ingest.freshness import reset_cache
+from app.models import Base, IngestRun, RefreshToken
 from app.worker import WorkerSettings, purge_refresh_tokens
 from tests.helpers import register
 
@@ -34,7 +35,50 @@ async def test_healthz_is_up_without_touching_dependencies(client: httpx.AsyncCl
 async def test_readyz_checks_postgres_and_redis(client: httpx.AsyncClient) -> None:
     response = await client.get("/readyz")
     assert response.status_code == 200
-    assert response.json() == {"status": "ready", "checks": {"database": True, "redis": True}}
+    body = response.json()
+    assert (body["status"], body["checks"]) == ("ready", {"database": True, "redis": True})
+
+
+async def _ingest_row(session: AsyncSession, finished: datetime, status: str) -> None:
+    session.add(
+        IngestRun(
+            run_id=uuid.uuid4(),
+            source="greenhouse",
+            started_at=finished - timedelta(minutes=30),
+            finished_at=finished,
+            status=status,
+            boards_ok=1,
+            boards_failed=0,
+            fetched=0,
+            new=0,
+            updated=0,
+            unchanged=0,
+            expired=0,
+            skipped=0,
+            failures=[],
+        )
+    )
+    await session.commit()
+    reset_cache()
+
+
+async def test_readyz_flags_a_stale_ingest_but_stays_ready(
+    client: httpx.AsyncClient, session: AsyncSession
+) -> None:
+    reset_cache()
+    body = (await client.get("/readyz")).json()
+    assert body["ingest"] == {"last_success_at": None, "stale": True}  # never ran
+
+    old = datetime.now(UTC) - timedelta(hours=27)
+    await _ingest_row(session, old, "succeeded")
+    await _ingest_row(session, datetime.now(UTC) - timedelta(hours=1), "failed")
+    response = await client.get("/readyz")
+    assert response.status_code == 200  # a stale pool is reported, never a 503
+    assert response.json()["status"] == "ready"
+    assert response.json()["ingest"]["stale"] is True  # a failed run does not count
+
+    await _ingest_row(session, datetime.now(UTC) - timedelta(hours=25), "partial")
+    assert (await client.get("/readyz")).json()["ingest"]["stale"] is False
 
 
 async def test_readyz_is_503_when_a_dependency_is_down(
@@ -46,10 +90,8 @@ async def test_readyz_is_503_when_a_dependency_is_down(
     monkeypatch.setattr(health, "_redis_ok", down)
     response = await client.get("/readyz")
     assert response.status_code == 503
-    assert response.json() == {
-        "status": "not_ready",
-        "checks": {"database": True, "redis": False},
-    }
+    body = response.json()
+    assert (body["status"], body["checks"]) == ("not_ready", {"database": True, "redis": False})
 
 
 async def test_metrics_exposes_request_counts_and_durations_by_route(

@@ -63,7 +63,10 @@ def feed_adapters(settings: Settings) -> dict[str, Adapter]:
     """The feeds that need settings (page caps, keys, quota)."""
     return {
         "himalayas": HimalayasAdapter(
-            settings.himalayas_country, settings.himalayas_max_pages, delay_seconds=1.0
+            settings.himalayas_country,
+            settings.himalayas_max_pages,
+            delay_seconds=1.0,
+            api_key=settings.himalayas_api_key,
         ),
         "adzuna": AdzunaAdapter(
             settings.adzuna_app_id,
@@ -87,6 +90,22 @@ def feed_interval_hours(settings: Settings, source: str) -> float:
 
 # A run that has said "running" for longer than this died without finishing.
 INTERRUPTED_AFTER = timedelta(hours=6)
+# Prefix of a failures entry for a board whose fetch stopped early (BoardResult.complete
+# is False): its postings were stored, but it counted no misses.
+INCOMPLETE = "incomplete: "
+
+
+@dataclass
+class HttpCounts:
+    """Responses seen while one source runs (sources run one after another)."""
+
+    requests: int = 0
+    rate_limited: int = 0  # HTTP 429
+
+    async def on_response(self, response: httpx.Response) -> None:
+        self.requests += 1
+        if response.status_code == 429:
+            self.rate_limited += 1
 
 
 def peak_rss_mib() -> int:
@@ -210,6 +229,9 @@ async def _finish(
     problems: list[str] = []
     if run.boards_failed:
         problems.append(f"fetch: {run.boards_failed} boards failed")
+    incomplete = sum(1 for f in run.failures or [] if f["error"].startswith(INCOMPLETE))
+    if incomplete:
+        problems.append(f"fetch: {incomplete} boards incomplete (no misses counted)")
     if run.skipped:
         problems.append(f"normalise: {run.skipped} postings skipped")
     if pending:
@@ -276,6 +298,8 @@ async def _run_source(
             logger.info("source skipped", extra={"source": source, "note": note})
             return run
 
+        counts = HttpCounts()
+        http.event_hooks["response"].append(counts.on_response)
         try:
             await _fetch_and_store(session, http, adapter, source, by_token, settings, run, now)
             await session.commit()
@@ -287,6 +311,8 @@ async def _run_source(
             await session.commit()
             logger.exception("source failed", extra={"source": source})
             return run
+        finally:
+            http.event_hooks["response"].remove(counts.on_response)
 
     logger.info(
         "source ingested",
@@ -301,6 +327,9 @@ async def _run_source(
             "unchanged": run.unchanged,
             "expired": run.expired,
             "skipped": run.skipped,
+            "complete": not any(f["error"].startswith(INCOMPLETE) for f in run.failures),
+            "http_requests": counts.requests,
+            "http_429": counts.rate_limited,
             "peak_rss_mib": peak_rss_mib(),
         },
     )
@@ -332,13 +361,19 @@ async def _fetch_and_store(
     ok_company_ids: list[uuid.UUID] = []
     index = await CompanyIndex.load(session) if source in FEED_SOURCES else None
     failures: list[dict[str, str]] = []
+    any_incomplete = False
     to_store: list[tuple[NormalisedJob, uuid.UUID]] = []
     for (board, company), result in zip(boards, results, strict=True):
         if isinstance(result, SourceError):
             failures.append({"board": board, "error": str(result)})
             continue
         run.boards_ok += 1
-        if company is not None:
+        if not result.complete:
+            # Stored below, but a partial fetch is no evidence that a missing job closed.
+            reason = INCOMPLETE + (result.incomplete_reason or "")
+            failures.append({"board": board, "error": reason})
+            any_incomplete = True
+        elif company is not None:
             ok_company_ids.append(company.id)
         run.fetched += len(result.postings)
         for posting in result.postings:
@@ -364,7 +399,9 @@ async def _fetch_and_store(
         run.expired = await expire_unseen_since(
             session, source, now - timedelta(days=settings.adzuna_expire_after_days)
         )
-    elif run.boards_ok:
+    elif run.boards_ok and not (source in FEED_SOURCES and any_incomplete):
+        # Only complete fetches count misses: a whole feed sweep, or each board fetched to
+        # its end (ok_company_ids leaves out failed and incomplete boards).
         run.expired = await record_misses(
             session,
             source,
@@ -372,7 +409,9 @@ async def _fetch_and_store(
             None if source in FEED_SOURCES else ok_company_ids,
             settings.ingest_expire_after_missed_runs,
         )
-    run.boards_failed = sum(1 for f in failures if not f["error"].startswith("posting "))
+    run.boards_failed = sum(
+        1 for f in failures if not f["error"].startswith(("posting ", INCOMPLETE))
+    )
     run.failures = failures
     if run.boards_ok == 0:
         run.status = "failed"

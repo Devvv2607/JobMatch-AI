@@ -191,6 +191,17 @@ def ingest() -> None:
         return
     started, finished, statuses = (out.split("|") + ["", "", ""])[:3]
     print(f"started {started}, finished {finished or 'not finished'}\n  {statuses}")
+    # Same rule as /readyz (app/api/health.py): stale after INGEST_STALE_ALERT_HOURS (26).
+    q = (
+        "select max(finished_at), "
+        "coalesce(extract(epoch from now() - max(finished_at)) / 3600 > 26, true) "
+        "from ingest_runs where status in ('succeeded', 'partial')"
+    )
+    code, out = sh("docker", "exec", "jobmatch-db-1", "psql", "-U", "jobmatch", "-d", "jobmatch", "-Atc", q)
+    if code == 0:
+        last, stale = (out.split("|") + ["", ""])[:2]
+        verdict = "INGEST STALE (no successful ingest for over 26 h)" if stale == "t" else "ok"
+        print(f"  last successful ingest: {last or 'never'} -> {verdict}")
 
 
 def main() -> int:

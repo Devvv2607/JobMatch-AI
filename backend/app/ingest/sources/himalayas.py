@@ -13,9 +13,32 @@ Terms (https://himalayas.app/api and /terms, checked 2026-11-24):
   including through feeds or JobPosting structured data;
 - remove jobs once they expire (expired ones are skipped; missing ones expire after two
   successful runs, like every source);
-- unkeyed requests have lower, unpublished limits: one request per second here, backing
-  off on 429; responses are cached by Himalayas for an hour or more, so the runner
-  fetches at most every HIMALAYAS_MIN_INTERVAL_HOURS.
+- unkeyed requests share one public allowance with no published number: one request per
+  second here (a 1 s pause after each page), backing off on 429; responses are cached by
+  Himalayas for an hour or more, so the runner fetches at most every
+  HIMALAYAS_MIN_INTERVAL_HOURS.
+
+API key (optional, HIMALAYAS_API_KEY): sent as `Authorization: Bearer <key>`, never in a
+URL (https://himalayas.app/docs/remote-jobs-api, read 2026-12-02). Keyed limits: 60
+requests a minute and 10,000 a UTC day per account, so keyed requests start at most one
+a second (60 / minute); a full India sweep is ~400 requests a day. Rate-limit headers come
+only on 429s (never on cacheable 200s), so pacing cannot follow them; 429s honour
+Retry-After. A rejected key (401) is logged and the sweep continues unkeyed.
+
+Why every run is a full sweep (checked 2026-12-02, docs/bench/himalayas-order-2026-12-02.md):
+- `sort=recent` and the default order are newest-`pubDate` first only for the first
+  ~25 pages; deeper pages mix in jobs added or re-dated days later (10 jobs new to us
+  on pages 45-70 of one walk). Stopping after "N known pages" would miss them.
+- Responses are CDN-cached (`s-maxage=3600, stale-while-revalidate=86400`): deep pages
+  are often served stale (Age up to 3.5 h seen), so one sweep is a mixed snapshot and a
+  job can repeat or be skipped between pages (deduped on guid; 1,399 rows, 1,384 jobs in
+  70 pages). Misses count only from complete sweeps and expire after two.
+- There is no updated-since filter; the browse endpoint (ordered by update time) is
+  worldwide and unfiltered (~118k jobs, ~210 updates an hour), more pages than a sweep.
+- `pubDate` is when the job was last updated (not first posted). It is stored as
+  posted_at on every run; the content hash decides whether the job is "updated".
+A sweep that stops early (page cap, a page still failing after retries) keeps what it
+fetched but is marked incomplete, so it counts no misses.
 
 Eligibility: `locationRestrictions` (country names) are the countries the job can be
 done from; with none but `timezoneRestrictions`, the countries whose UTC offsets fit the
@@ -45,6 +68,7 @@ BOARD = "himalayas"
 ATTRIBUTION = "Source: Himalayas"
 WORLDWIDE = "Remote, worldwide"  # the location shown for jobs open everywhere
 _PERIOD = {"annual": "year", "monthly": "month", "weekly": "week", "hourly": "hour"}
+KEYED_PER_MINUTE = 60  # documented keyed limit (and 10,000 a UTC day)
 _OFFSETS = Path(__file__).resolve().parents[1] / "data" / "utc_offsets.yaml"
 
 
@@ -79,18 +103,40 @@ class HimalayasAdapter:
     source = "himalayas"
 
     def __init__(
-        self, country: str = "IN", max_pages: int = 400, delay_seconds: float = 1.0
+        self,
+        country: str = "IN",
+        max_pages: int = 400,
+        delay_seconds: float = 1.0,
+        api_key: str = "",
+        keyed_per_minute: int = KEYED_PER_MINUTE,
     ) -> None:
         self.country = country
         self.max_pages = max_pages
         self.delay = delay_seconds
+        self.api_key = api_key
+        # Keyed: requests start at most every 60 / limit seconds (the documented minute
+        # limit). Unkeyed: today's behaviour, a fixed pause after each page.
+        # delay_seconds=0 (tests) turns both off.
+        self.min_interval = 60.0 / keyed_per_minute if delay_seconds else 0.0
+        self._last_start: float | None = None
+
+    @property
+    def keyed(self) -> bool:
+        return bool(self.api_key)
 
     async def fetch(self, http: httpx.AsyncClient, board: str, company_name: str) -> BoardResult:
         postings: list[RawPosting] = []
         seen: set[str] = set()
         now = datetime.now(UTC)
+        logger.info("himalayas: sweep started", extra={"keyed": self.keyed})
         for page in range(1, self.max_pages + 1):
-            jobs = await self._page(http, page)
+            try:
+                jobs = await self._page(http, page)
+            except SourceError as exc:
+                if page == 1:
+                    raise  # nothing fetched: the source failed
+                logger.warning("himalayas: sweep stopped early", extra={"error": str(exc)})
+                return BoardResult(BOARD, postings, complete=False, incomplete_reason=str(exc))
             if not jobs:
                 break
             for job in jobs:
@@ -98,20 +144,50 @@ class HimalayasAdapter:
                 if posting is not None and posting.source_id not in seen:
                     seen.add(posting.source_id)
                     postings.append(posting)
-            await asyncio.sleep(self.delay)
+            if not self.keyed:
+                await asyncio.sleep(self.delay)
         else:
             logger.warning(
                 "himalayas: stopped at the page cap; later pages not fetched",
                 extra={"max_pages": self.max_pages, "jobs": len(postings)},
             )
+            return BoardResult(
+                BOARD,
+                postings,
+                complete=False,
+                incomplete_reason=f"stopped at the page cap ({self.max_pages} pages)",
+            )
         return BoardResult(BOARD, postings)
+
+    async def _pace(self) -> None:
+        """Keyed only: wait until min_interval has passed since the last request began."""
+        if not self.keyed:
+            return
+        loop = asyncio.get_running_loop()
+        if self._last_start is not None:
+            wait = self._last_start + self.min_interval - loop.time()
+            if wait > 0:
+                await asyncio.sleep(wait)
+        self._last_start = loop.time()
+
+    async def _get(self, http: httpx.AsyncClient, page: int) -> httpx.Response:
+        await self._pace()
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.keyed else None
+        try:
+            return await http.get(
+                URL, params={"country": self.country, "page": page}, headers=headers
+            )
+        except httpx.HTTPError as exc:
+            raise SourceError(f"page {page}: {type(exc).__name__}") from exc
 
     async def _page(self, http: httpx.AsyncClient, page: int) -> list[dict[str, Any]]:
         for attempt in range(4):
-            try:
-                response = await http.get(URL, params={"country": self.country, "page": page})
-            except httpx.HTTPError as exc:
-                raise SourceError(f"page {page}: {type(exc).__name__}") from exc
+            response = await self._get(http, page)
+            if response.status_code == 401 and self.keyed:
+                # Never log the key; the sweep goes on with the public allowance.
+                logger.warning("himalayas: API key rejected (HTTP 401); continuing without it")
+                self.api_key = ""
+                response = await self._get(http, page)
             if response.status_code == 429:
                 wait = float(response.headers.get("retry-after") or 10 * (attempt + 1))
                 await asyncio.sleep(min(wait, 60))

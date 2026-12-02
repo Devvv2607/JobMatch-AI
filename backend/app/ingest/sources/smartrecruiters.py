@@ -31,6 +31,7 @@ class SmartRecruitersAdapter:
     async def fetch(self, http: httpx.AsyncClient, board: str, company_name: str) -> BoardResult:
         items: list[dict[str, Any]] = []
         offset = 0
+        total = 0
         while True:
             data = await get_json(http, LIST_URL.format(company=board), limit=100, offset=offset)
             try:
@@ -53,7 +54,9 @@ class SmartRecruitersAdapter:
             return _posting(full, company_name)
 
         postings = await asyncio.gather(*(detail(item) for item in items))
-        return BoardResult(board, [p for p in postings if p is not None])
+        truncated = offset < total  # stopped at MAX_POSTINGS: later postings unseen
+        reason = f"stopped at {MAX_POSTINGS} of {total} postings" if truncated else None
+        return BoardResult(board, [p for p in postings if p is not None], not truncated, reason)
 
 
 def _posting(job: dict[str, Any], company_name: str) -> RawPosting | None:

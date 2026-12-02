@@ -119,11 +119,15 @@ class Settings(BaseSettings):
     ingest_boilerplate_min_share: float = Field(default=0.3, gt=0, le=1)
     ingest_boilerplate_min_postings: int = Field(default=5, ge=2)
     remotive_min_interval_hours: float = 6.0  # Remotive asks for at most 4 fetches a day
-    # Himalayas (no key): India + worldwide-friendly remote jobs; its responses are cached
-    # for an hour or more, so fetching more often gains nothing.
+    # Himalayas: India + worldwide-friendly remote jobs, one full sweep a run; its responses
+    # are cached for an hour or more, so fetching more often gains nothing.
     himalayas_min_interval_hours: float = 12.0
     himalayas_country: str = "IN"
     himalayas_max_pages: int = Field(default=400, ge=1)  # 20 jobs a page
+    # Optional free key (60 requests a minute, 10,000 a day); empty = the public allowance.
+    himalayas_api_key: str = Field(default="", repr=False)
+    # /readyz and /status flag the pool as stale when no ingest has succeeded for longer.
+    ingest_stale_alert_hours: float = Field(default=26.0, gt=0)
     # Adzuna (free key). The free quota is shown only in the account: the monthly number
     # below is an assumption to be replaced by the account's figure.
     adzuna_app_id: str = ""

@@ -103,6 +103,123 @@ async def test_himalayas_backs_off_on_429() -> None:
         client(lambda _: next(calls)), "himalayas", ""
     )
     assert len(result.postings) == 1
+    assert result.complete
+
+
+def pages_then_empty(n: int) -> Handler:
+    """Pages 1..n hold one job each; later pages are empty."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params["page"])
+        return httpx.Response(200, json={"jobs": [himalayas_job(page)] if page <= n else []})
+
+    return handler
+
+
+async def test_himalayas_sweep_to_the_empty_page_is_complete() -> None:
+    result = await HimalayasAdapter(delay_seconds=0).fetch(client(pages_then_empty(3)), "h", "")
+    assert (len(result.postings), result.complete, result.incomplete_reason) == (3, True, None)
+
+
+async def test_himalayas_stopping_at_the_page_cap_is_incomplete() -> None:
+    adapter = HimalayasAdapter(max_pages=2, delay_seconds=0)
+    result = await adapter.fetch(client(pages_then_empty(5)), "h", "")
+    assert len(result.postings) == 2
+    assert not result.complete
+    assert result.incomplete_reason == "stopped at the page cap (2 pages)"
+
+
+async def test_himalayas_keeps_the_pages_fetched_before_one_that_keeps_failing() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params["page"])
+        if page == 3:
+            return httpx.Response(429, headers={"retry-after": "0"})
+        return pages_then_empty(5)(request)
+
+    result = await HimalayasAdapter(delay_seconds=0).fetch(client(handler), "h", "")
+    assert len(result.postings) == 2  # pages 1 and 2 kept
+    assert not result.complete
+    assert result.incomplete_reason == "page 3: still rate-limited after 4 attempts"
+
+
+async def test_himalayas_fails_when_the_first_page_fails() -> None:
+    with pytest.raises(SourceError, match="page 1: HTTP 500"):
+        await HimalayasAdapter(delay_seconds=0).fetch(
+            client(lambda _: httpx.Response(500)), "h", ""
+        )
+
+
+async def test_himalayas_sends_the_key_only_as_a_bearer_header() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return pages_then_empty(1)(request)
+
+    await HimalayasAdapter(delay_seconds=0, api_key="hml_test").fetch(client(handler), "h", "")
+    assert [r.headers.get("authorization") for r in seen] == ["Bearer hml_test"] * 2
+    assert all("hml_test" not in str(r.url) for r in seen)
+
+    seen.clear()
+    await HimalayasAdapter(delay_seconds=0).fetch(client(handler), "h", "")
+    assert all("authorization" not in r.headers for r in seen)
+
+
+async def test_himalayas_drops_a_rejected_key_and_continues_without_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "authorization" in request.headers:
+            return httpx.Response(401, headers={"www-authenticate": "Bearer"})
+        return pages_then_empty(2)(request)
+
+    adapter = HimalayasAdapter(delay_seconds=0, api_key="hml_bad")
+    result = await adapter.fetch(client(handler), "h", "")
+    assert (len(result.postings), result.complete, adapter.keyed) == (2, True, False)
+    assert "API key rejected" in caplog.text
+    assert "hml_bad" not in caplog.text
+
+
+async def test_himalayas_paces_keyed_requests_to_the_minute_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    waits: list[float] = []
+
+    async def no_sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(asyncio, "sleep", no_sleep)
+    keyed = HimalayasAdapter(delay_seconds=1.0, api_key="hml_test")  # 60 a minute
+    await keyed.fetch(client(pages_then_empty(3)), "h", "")
+    # 4 requests: no wait before the first, then ~1 s (60 / 60) before each of the others,
+    # and no extra fixed pause after a page.
+    assert len(waits) == 3
+    assert all(0.9 < w <= 1.0 for w in waits)
+
+    waits.clear()
+    await HimalayasAdapter(delay_seconds=1.0).fetch(client(pages_then_empty(3)), "h", "")
+    assert waits == [1.0, 1.0, 1.0]  # unkeyed: unchanged, a 1 s pause after each page
+
+
+async def test_smartrecruiters_stopping_at_the_posting_cap_is_incomplete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.ingest.sources import smartrecruiters
+
+    monkeypatch.setattr(smartrecruiters, "MAX_POSTINGS", 2)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/postings"):
+            offset = int(request.url.params["offset"])
+            items = [{"id": str(i), "name": f"Job {i}"} for i in range(offset, offset + 2)]
+            return httpx.Response(200, json={"totalFound": 5, "content": items})
+        return httpx.Response(404)
+
+    result = await SmartRecruitersAdapter().fetch(client(handler), "Acme", "Acme")
+    assert not result.complete
+    assert result.incomplete_reason == "stopped at 2 of 5 postings"
 
 
 def test_timezone_list_to_countries() -> None:
