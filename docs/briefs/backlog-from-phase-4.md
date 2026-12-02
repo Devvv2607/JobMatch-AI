@@ -62,24 +62,29 @@ range (max $197,010), while the newer opening's $218,900 survives only on the hi
   "INGEST STALE". Prometheus already exports `ingest_last_success_timestamp_seconds`;
   an alert rule on it is still open.
 - **Worker stop of 2026-11-29** (read-only, Windows System log and `docker inspect`):
-  03:51:40 IST the laptop left Modern Standby for hibernate ("Standby Battery Budget
-  Exceeded", Kernel-Power 42) seconds after the daily ingest started (run 5b4005eb,
-  22:21:54 UTC; the worker's last log line 22:22:11 UTC). It did not resume: at 11:29 IST
+  at 03:51:34 IST the laptop left Modern Standby (Kernel-Power 507) and at 03:51:40 IST
+  (22:21:40 UTC) entered hibernate ("Standby Battery Budget Exceeded", Kernel-Power 42).
+  The container's clock puts the daily ingest's start (run 5b4005eb) at 22:21:54 UTC and
+  its last log line at 22:22:11 UTC, 14-31 s after Windows' hibernate entry: the two
+  clocks disagree (the VM's clock is paused by sleep), so the order within that half
+  minute is not settled; the run started during that brief wake. It did not resume: at 11:29 IST
   it booted after an unclean shutdown (Kernel-Power 41, 6008). Docker came back at 11:32
   IST (06:02 UTC); db and redis restarted (unless-stopped, set by `docker update`), the
-  worker had no policy and was left `Exited (255)`, not OOM-killed. No ingest ran for 4
-  days. The 2026-11-27 stop was not re-examined.
+  worker had no policy and was left `Exited (255)`, not OOM-killed. The worker was down
+  from 2026-11-29 to 2026-12-02 (3 days); no ingest succeeded after 2026-11-28 (4 days). The 2026-11-27 stop was not re-examined.
 - **Incremental Himalayas: dropped** (below). Every run stays a full sweep; see
   docs/bench/himalayas-order-2026-12-02.md.
 - **Workable / Recruitee, proposal (not built)**: the Common Crawl index has candidates
-  (CC-MAIN-2026-47 reports 8 index pages for `apply.workable.com/*` and 4 for the
-  `recruitee.com` domain), but `discover.run()` builds candidates in CC_PREFIXES order
+  (on 2026-12-02 CC-MAIN-2026-47 reported 8 index pages for `apply.workable.com/*` and 4
+  for the `recruitee.com` domain: `GET https://index.commoncrawl.org/CC-MAIN-2026-47-index
+  ?url=<pattern>&output=json&showNumPages=true`, `matchType=domain` for Recruitee), but `discover.run()` builds candidates in CC_PREFIXES order
   (Greenhouse, Lever, Ashby, SmartRecruiters, then Workable, Recruitee) and then cuts the
   list with `fresh[:limit]`, so the 400-candidate run of 2026-11-24 never checked one.
   Discovery should have found some if they were checked. What it would take: an
   `--ats workable,recruitee` filter (or a round-robin across ATSs before the limit),
   then `python -m app.ingest.discover commoncrawl --ats workable,recruitee --limit 200`
-  (~15 min of network at the index's 3 s delay, little CPU) and the usual review of the
+  (~7 min, scaled from 775.8 s for 400 candidates in docs/bench/discovery-commoncrawl.json;
+  network-bound, little CPU) and the usual review of the
   accepted boards. Also confirm that `*.recruitee.com` works as a CDX URL pattern (a
   domain query, `matchType=domain`, does); the index returned 502/504 for some queries on
   2026-12-02, so its pages may need retries.

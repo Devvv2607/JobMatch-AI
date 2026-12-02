@@ -26,15 +26,16 @@ only on 429s (never on cacheable 200s), so pacing cannot follow them; 429s honou
 Retry-After. A rejected key (401) is logged and the sweep continues unkeyed.
 
 Why every run is a full sweep (checked 2026-12-02, docs/bench/himalayas-order-2026-12-02.md):
-- `sort=recent` and the default order are newest-`pubDate` first only for the first
-  ~25 pages; deeper pages mix in jobs added or re-dated days later (10 jobs new to us
-  on pages 45-70 of one walk). Stopping after "N known pages" would miss them.
+- `sort=recent` was newest-`pubDate` first only for the first 27 pages of one walk;
+  deeper pages mix in jobs added or re-dated days later (10 jobs new to us on pages
+  45-70). Stopping after "N known pages" would miss them.
 - Responses are CDN-cached (`s-maxage=3600, stale-while-revalidate=86400`): deep pages
   are often served stale (Age up to 3.5 h seen), so one sweep is a mixed snapshot and a
   job can repeat or be skipped between pages (deduped on guid; 1,399 rows, 1,384 jobs in
   70 pages). Misses count only from complete sweeps and expire after two.
-- There is no updated-since filter; the browse endpoint (ordered by update time) is
-  worldwide and unfiltered (~118k jobs, ~210 updates an hour), more pages than a sweep.
+- There is no updated-since filter. The browse endpoint (ordered by update time) is
+  worldwide and unfiltered (~118k jobs, ~210 updates an hour: ~250 pages a day, 2 of 60
+  sampled jobs in our pool) and is incremental itself, so expiry would still need sweeps.
 - `pubDate` is when the job was last updated (not first posted). It is stored as
   posted_at on every run; the content hash decides whether the job is "updated".
 A sweep that stops early (page cap, a page still failing after retries) keeps what it
@@ -189,7 +190,7 @@ class HimalayasAdapter:
                 self.api_key = ""
                 response = await self._get(http, page)
             if response.status_code == 429:
-                wait = float(response.headers.get("retry-after") or 10 * (attempt + 1))
+                wait = _retry_after(response, default=10 * (attempt + 1))
                 await asyncio.sleep(min(wait, 60))
                 continue
             if response.status_code != 200:
@@ -200,6 +201,14 @@ class HimalayasAdapter:
                 raise SourceError(f"page {page}: unexpected response") from exc
             return list(jobs or [])
         raise SourceError(f"page {page}: still rate-limited after 4 attempts")
+
+
+def _retry_after(response: httpx.Response, default: float) -> float:
+    """Retry-After in seconds; an HTTP-date or anything unparsable gets the default."""
+    try:
+        return float(response.headers.get("retry-after") or default)
+    except ValueError:
+        return default
 
 
 def _posting(job: dict[str, Any], now: datetime) -> RawPosting | None:

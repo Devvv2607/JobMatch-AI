@@ -62,14 +62,28 @@ async def _ingest_row(session: AsyncSession, finished: datetime, status: str) ->
     reset_cache()
 
 
+STALE_HOURS = Settings.model_fields["ingest_stale_alert_hours"].default
+
+
 async def test_readyz_flags_a_stale_ingest_but_stays_ready(
-    client: httpx.AsyncClient, session: AsyncSession
+    client: httpx.AsyncClient,
+    session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    # The default, not the owner's .env (make test inherits it through Compose).
+    monkeypatch.setattr(
+        health, "get_settings", lambda: Settings(ingest_stale_alert_hours=STALE_HOURS)
+    )
+    monkeypatch.setattr(health, "_was_stale", None)
     reset_cache()
     body = (await client.get("/readyz")).json()
     assert body["ingest"] == {"last_success_at": None, "stale": True}  # never ran
+    await client.get("/readyz")
+    stale_logs = [r for r in caplog.records if r.getMessage() == "ingest is stale"]
+    assert len(stale_logs) == 1  # logged when it turns stale, not on every probe
 
-    old = datetime.now(UTC) - timedelta(hours=27)
+    old = datetime.now(UTC) - timedelta(hours=STALE_HOURS + 1)
     await _ingest_row(session, old, "succeeded")
     await _ingest_row(session, datetime.now(UTC) - timedelta(hours=1), "failed")
     response = await client.get("/readyz")
@@ -77,8 +91,27 @@ async def test_readyz_flags_a_stale_ingest_but_stays_ready(
     assert response.json()["status"] == "ready"
     assert response.json()["ingest"]["stale"] is True  # a failed run does not count
 
-    await _ingest_row(session, datetime.now(UTC) - timedelta(hours=25), "partial")
+    await _ingest_row(session, datetime.now(UTC) - timedelta(hours=STALE_HOURS - 1), "partial")
     assert (await client.get("/readyz")).json()["ingest"]["stale"] is False
+
+
+async def test_readyz_without_freshness_still_answers(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*_: object, **__: object) -> None:
+        raise RuntimeError("query failed")
+
+    monkeypatch.setattr(health, "cached_freshness", broken)
+    response = await client.get("/readyz")
+    assert response.status_code == 200
+    assert response.json()["ingest"] is None
+
+    async def down() -> bool:
+        return False
+
+    monkeypatch.setattr(health, "_database_ok", down)
+    response = await client.get("/readyz")
+    assert (response.status_code, response.json()["ingest"]) == (503, None)
 
 
 async def test_readyz_is_503_when_a_dependency_is_down(

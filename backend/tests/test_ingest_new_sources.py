@@ -509,3 +509,45 @@ def test_utc_offset_table_keys_are_country_codes() -> None:
     assert set(offsets) <= gazetteer().codes
     assert "NO" in offsets
     assert countries_in_timezones([0, 1, 2])  # sorts without a bool among the keys
+
+
+async def test_himalayas_retry_after_as_a_date_falls_back_to_the_default_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    waits: list[float] = []
+
+    async def no_sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(asyncio, "sleep", no_sleep)
+    calls = iter(
+        [
+            httpx.Response(429, headers={"retry-after": "Wed, 02 Dec 2026 12:00:00 GMT"}),
+            httpx.Response(200, json={"jobs": [himalayas_job(1)]}),
+            httpx.Response(200, json={"jobs": []}),
+        ]
+    )
+    result = await HimalayasAdapter(delay_seconds=0).fetch(
+        client(lambda _: next(calls)), "himalayas", ""
+    )
+    assert len(result.postings) == 1
+    assert waits[0] == 10  # the default backoff, not a crash
+
+
+@pytest.mark.parametrize(("pages", "total"), [([2, 1], 3), ([2, 0], 150)])
+async def test_smartrecruiters_under_the_cap_or_ending_early_is_complete(
+    pages: list[int], total: int
+) -> None:
+    sizes = iter(pages)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/postings"):
+            offset = int(request.url.params["offset"])
+            items = [{"id": str(offset + i), "name": "Job"} for i in range(next(sizes))]
+            return httpx.Response(200, json={"totalFound": total, "content": items})
+        return httpx.Response(404)
+
+    result = await SmartRecruitersAdapter().fetch(client(handler), "Acme", "Acme")
+    assert (result.complete, result.incomplete_reason) == (True, None)

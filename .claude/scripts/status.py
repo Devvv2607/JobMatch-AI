@@ -14,6 +14,7 @@ prints.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -191,16 +192,21 @@ def ingest() -> None:
         return
     started, finished, statuses = (out.split("|") + ["", "", ""])[:3]
     print(f"started {started}, finished {finished or 'not finished'}\n  {statuses}")
-    # Same rule as /readyz (app/api/health.py): stale after INGEST_STALE_ALERT_HOURS (26).
+    # Same rule as /readyz (app/api/health.py). The threshold comes from this shell's
+    # INGEST_STALE_ALERT_HOURS when set (the script never reads .env), else the default 26.
+    try:
+        hours = float(os.environ.get("INGEST_STALE_ALERT_HOURS") or 26)
+    except ValueError:
+        hours = 26.0
     q = (
         "select max(finished_at), "
-        "coalesce(extract(epoch from now() - max(finished_at)) / 3600 > 26, true) "
+        f"coalesce(extract(epoch from now() - max(finished_at)) / 3600 > {hours}, true) "
         "from ingest_runs where status in ('succeeded', 'partial')"
     )
     code, out = sh("docker", "exec", "jobmatch-db-1", "psql", "-U", "jobmatch", "-d", "jobmatch", "-Atc", q)
     if code == 0:
         last, stale = (out.split("|") + ["", ""])[:2]
-        verdict = "INGEST STALE (no successful ingest for over 26 h)" if stale == "t" else "ok"
+        verdict = f"INGEST STALE (no successful ingest for over {hours:g} h)" if stale == "t" else "ok"
         print(f"  last successful ingest: {last or 'never'} -> {verdict}")
 
 

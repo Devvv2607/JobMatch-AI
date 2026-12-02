@@ -142,7 +142,7 @@ services:
   worker:
     <<: *backend
     # 2026-11-29: the laptop hibernated mid-ingest and came back by an unclean reboot;
-    # db and redis restarted with Docker, the worker (no policy) stayed down 3 days.
+    # db and redis restarted with Docker; the worker (no policy) stayed down until 12-02.
     restart: unless-stopped
     volumes:
       - bm25data:/data/bm25

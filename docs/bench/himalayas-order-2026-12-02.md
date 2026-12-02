@@ -1,7 +1,7 @@
 # Himalayas feed order and caching, 2026-12-02 (read-only check, branch ingest-incremental)
 
 Why incremental Himalayas fetching was dropped (decision log, 2026-12-02). Public, unkeyed
-requests at about one a second (79 in all); the database was only read. The raw responses
+requests at about one a second (79 pages fetched; 82 requests including 3 HTTP 429s); the database was only read. The raw responses
 were kept in the session scratchpad, not in the repo (public job data, not ours to
 redistribute: Himalayas terms).
 
@@ -25,7 +25,7 @@ Per page, the newest and oldest `pubDate` (excluding page 1's pins), then joined
 
 | pages | what they hold |
 |---|---|
-| 1-27 | strictly newer-first `pubDate`, 12-02 07:59 back to 12-01 03:20 |
+| 1-27 | strictly newer-first `pubDate` (`sort=recent`), 12-02 07:59 back to 12-01 03:20 |
 | 28-70 | mostly older jobs (down to 11-21 18:55), but many pages hold a few jobs dated 11-28 .. 12-02 |
 | 1-43 | no job stored yet (all newer than the last ingest), except page 1's pins |
 | 44 | 11 of 20 stored: the boundary, at the 11-28 ~09:50 `pubDate` |
@@ -48,8 +48,12 @@ sample that is 10 missed against ~865 new jobs on pages 1-44 (43 pages of 20, le
 
 Ordered by update time as documented (0 inversions), but worldwide and unfiltered:
 `totalCount` 117,839; 60 jobs spanned 10:28-10:45 UTC (~210 updates an hour), of which 2
-were India-only or open worldwide. A day of updates would be ~250 pages: more than an India
-sweep (~390 pages for `totalCount` 7,800, documented as approximate).
+were India-only or open worldwide. A day of updates would be ~250 pages (210 x 24 / 20),
+fewer requests than an India sweep (~390 pages for `totalCount` 7,800, documented as
+approximate), but ~97% of what it returns is outside our pool in this sample, it is cached
+for up to two hours, and it is itself incremental: a day it is not walked must be caught up,
+and closed jobs never appear in it, so full sweeps would still be needed for expiry. Not
+pursued in this branch (owner decision: full sweep); noted as an option.
 
 ## 4. Caching
 
@@ -62,13 +66,18 @@ in 70 pages held 1,384 distinct guids (15 repeats).
 ## 5. Rate limits
 
 3 HTTP 429s in 70 pages (pages 26, 46, 66), each with `Retry-After` 27-30 s although
-unkeyed (the docs promise Retry-After only on keyed 429s). Keyed: 60 a minute, 10,000 a UTC
+unkeyed (the docs page mentions Retry-After for keyed 429s; the OpenAPI spec for every 429). Keyed: 60 a minute, 10,000 a UTC
 day; `Authorization: Bearer <key>`; rate-limit headers only on 429s.
 
 ## Commands
 
-Fetches: Python `urllib` at ~1 request a second with Retry-After honoured. Database: a temp
-table of (page, guid, pubDate) joined to `jobs` in `docker exec jobmatch-db-1 psql`:
+Fetches: `python docs/bench/himalayas_order_check.py <scratch dir> --pages 70` (and
+`--pages 3`, with `--sort ''` for the default order); the session used an earlier copy of the
+same loop (its stop rule had a wrong cutoff, so it ran the full 70 pages). The three browse
+pages and the Common Crawl page counts were one-off `curl`/`urllib` calls, not committed.
+Results depend on the day: the feed and the CDN cache change hourly. Database: the walk's
+`feed.txt` as a temp table of (page, guid, pubDate) joined to `jobs` in
+`docker exec jobmatch-db-1 psql`:
 
 ```sql
 select f.p, count(*) n, count(j.id) known,

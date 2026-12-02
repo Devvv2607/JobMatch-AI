@@ -818,7 +818,7 @@ def himalayas(source_id: str, **overrides: Any) -> RawPosting:
 
 
 async def test_an_incomplete_feed_sweep_never_counts_misses_and_a_complete_one_does(
-    adapters: dict[str, ScriptedAdapter], session: AsyncSession
+    adapters: dict[str, ScriptedAdapter], session: AsyncSession, caplog: pytest.LogCaptureFixture
 ) -> None:
     feed = adapters["himalayas"]
     feed.boards = {"himalayas": [himalayas("h1"), himalayas("h2")]}
@@ -828,7 +828,10 @@ async def test_an_incomplete_feed_sweep_never_counts_misses_and_a_complete_one_d
     feed.boards = {"himalayas": [himalayas("h1"), himalayas("h3")]}
     feed.incomplete = {"himalayas"}
     for day in (1, 2, 3):
+        caplog.clear()
         summary = await ingest(adapters, embedder, T0 + timedelta(days=day), sources=("himalayas",))
+        streak = [r for r in caplog.records if "incomplete for several runs" in r.getMessage()]
+        assert len(streak) == (1 if day == 3 else 0)  # the third incomplete run in a row
     rows = await jobs(session)
     assert (rows["h2"].status, rows["h2"].missed_runs) == ("live", 0)
     assert rows["h3"].status == "live"  # what an incomplete sweep found is still stored
@@ -933,3 +936,26 @@ async def test_each_source_logs_its_requests_and_429s(
         assert http.event_hooks["response"] == []  # the counter is removed after the source
     (record,) = [r for r in caplog.records if r.getMessage() == "source ingested"]
     assert (record.http_requests, record.http_429, record.complete) == (4, 2, True)  # type: ignore[attr-defined]
+
+
+class BrokenAdapter:
+    source = "greenhouse"
+
+    async def fetch(self, http: httpx.AsyncClient, board: str, company_name: str) -> BoardResult:
+        raise RuntimeError("not a SourceError")
+
+
+async def test_the_request_counter_is_removed_when_a_source_fails(session: AsyncSession) -> None:
+    async with httpx.AsyncClient() as http:
+        summary = await run_ingest(
+            SessionLocal,
+            http,
+            CountingEmbedder(),
+            COMPANIES,
+            get_settings(),
+            sources=("greenhouse",),
+            adapters={"greenhouse": BrokenAdapter()},
+            now=T0,
+        )
+        assert http.event_hooks["response"] == []
+    assert summary.sources["greenhouse"].status == "failed"

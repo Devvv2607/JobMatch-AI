@@ -79,9 +79,23 @@ async def _ingest_state() -> IngestState | None:
         return None
     limit = timedelta(hours=get_settings().ingest_stale_alert_hours)
     stale = last is None or datetime.now(UTC) - last > limit
-    if stale:
-        logger.warning("ingest is stale", extra={"last_success_at": last and last.isoformat()})
+    _log_stale_change(stale, last)
     return IngestState(last_success_at=last, stale=stale)
+
+
+_was_stale: bool | None = None  # per process; the healthcheck calls /readyz every 10 s
+
+
+def _log_stale_change(stale: bool, last: datetime | None) -> None:
+    """Logs when the pool turns stale or fresh again, not on every readiness probe."""
+    global _was_stale
+    if stale != _was_stale and (stale or _was_stale is not None):
+        extra = {"last_success_at": last.isoformat() if last else None}
+        if stale:
+            logger.warning("ingest is stale", extra=extra)
+        else:
+            logger.info("ingest is fresh again", extra=extra)
+    _was_stale = stale
 
 
 async def _database_ok() -> bool:

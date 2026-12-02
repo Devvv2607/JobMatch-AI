@@ -54,7 +54,9 @@ class SmartRecruitersAdapter:
             return _posting(full, company_name)
 
         postings = await asyncio.gather(*(detail(item) for item in items))
-        truncated = offset < total  # stopped at MAX_POSTINGS: later postings unseen
+        # Stopped at MAX_POSTINGS with more listed: later postings unseen. (An early empty
+        # page is the end of the board as far as the API will show it: complete.)
+        truncated = MAX_POSTINGS <= offset < total
         reason = f"stopped at {MAX_POSTINGS} of {total} postings" if truncated else None
         return BoardResult(board, [p for p in postings if p is not None], not truncated, reason)
 

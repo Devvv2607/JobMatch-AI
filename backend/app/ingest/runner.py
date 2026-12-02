@@ -93,6 +93,10 @@ INTERRUPTED_AFTER = timedelta(hours=6)
 # Prefix of a failures entry for a board whose fetch stopped early (BoardResult.complete
 # is False): its postings were stored, but it counted no misses.
 INCOMPLETE = "incomplete: "
+# An incomplete fetch defers expiry for what it did not reach. This many incomplete runs
+# in a row (the current one included) is logged as an error: jobs past the cap may be
+# closed and never expire until a complete fetch.
+INCOMPLETE_ALERT_RUNS = 3
 
 
 @dataclass
@@ -412,10 +416,34 @@ async def _fetch_and_store(
     run.boards_failed = sum(
         1 for f in failures if not f["error"].startswith(("posting ", INCOMPLETE))
     )
+    if any_incomplete:
+        streak = 1 + await _incomplete_streak(session, source)
+        if streak >= INCOMPLETE_ALERT_RUNS:
+            logger.error(
+                "fetch incomplete for several runs in a row: misses not counted, so jobs "
+                "past the cap do not expire",
+                extra={"source": source, "runs": streak},
+            )
     run.failures = failures
     if run.boards_ok == 0:
         run.status = "failed"
         run.error = "fetch: no board could be fetched"
+
+
+async def _incomplete_streak(session: AsyncSession, source: str) -> int:
+    """How many of the source's latest finished runs had an incomplete board, in a row."""
+    rows = await session.scalars(
+        select(IngestRun.failures)
+        .where(IngestRun.source == source, IngestRun.status.in_(("succeeded", "partial")))
+        .order_by(IngestRun.started_at.desc())
+        .limit(INCOMPLETE_ALERT_RUNS)
+    )
+    streak = 0
+    for failures in rows:
+        if not any(f.get("error", "").startswith(INCOMPLETE) for f in failures or []):
+            break
+        streak += 1
+    return streak
 
 
 async def _fetch_all(

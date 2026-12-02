@@ -216,7 +216,8 @@ export interface paths {
         };
         /**
          * Readyz
-         * @description Readiness: Postgres and Redis both answer.
+         * @description Readiness: Postgres and Redis both answer. Also reports whether the last
+         *     successful ingest is older than INGEST_STALE_ALERT_HOURS (informational).
          */
         get: operations["readyz_readyz_get"];
         put?: never;
@@ -452,6 +453,13 @@ export interface components {
              */
             status: "ok";
         };
+        /** IngestState */
+        IngestState: {
+            /** Last Success At */
+            last_success_at: string | null;
+            /** Stale */
+            stale: boolean;
+        };
         /** JobSummary */
         JobSummary: {
             /**
@@ -669,6 +677,7 @@ export interface components {
             checks: {
                 [key: string]: boolean;
             };
+            ingest?: components["schemas"]["IngestState"] | null;
             /**
              * Status
              * @enum {string}
