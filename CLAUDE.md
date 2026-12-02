@@ -78,6 +78,7 @@ request conflict, say so and ask: don't pick one silently.
   `-e VAR=<default>`. CI is the merge gate.
 - Docker eval targets mount the current code (`EVAL_RUN` in the Makefile); images bake
   code in, so rebuild only when dependencies change.
+- After merging app code, restart services with `docker compose up -d --build`.
 
 ## How a phase runs
 1. Start from its brief (`/phase-start <n>`): branch `phase-<n>-<name>` from an
