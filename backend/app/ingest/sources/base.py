@@ -24,6 +24,17 @@ class BoardNotFoundError(SourceError):
         super().__init__(BOARD_NOT_FOUND)
 
 
+async def get_page_json(http: httpx.AsyncClient, url: str, first: bool, **params: Any) -> Any:
+    """get_json for one page of a paginated board list. A 404 on a later page is not
+    evidence that the board is gone (only the first page's 404 is)."""
+    try:
+        return await get_json(http, url, **params)
+    except BoardNotFoundError:
+        if first:
+            raise
+        raise SourceError("later page: HTTP 404") from None
+
+
 class Adapter(Protocol):
     source: str
 

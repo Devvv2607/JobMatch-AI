@@ -114,7 +114,10 @@ INCOMPLETE_ALERT_RUNS = 3
 # A board whose own URL returns HTTP 404 on this many runs of its source in a row (the
 # current one included) is gone: its jobs expire, and it no longer counts as a failed
 # board. Only a 404 counts; a timeout, a 5xx or a successful fetch ends the streak. The
-# board stays configured and is still fetched, so it revives if it comes back.
+# board stays configured and is still fetched, so it revives if it comes back. The streak
+# counts runs, not days: three manual runs in an hour count as three (a wrongly expired
+# board revives on its next good fetch). A run that recorded no failures (interrupted, or
+# its store failed) ends the streak: conservative, the count starts again.
 GONE_AFTER_NOT_FOUND_RUNS = 3
 
 
@@ -456,7 +459,8 @@ async def _fetch_and_store(
                 extra={"source": source, "runs": streak},
             )
     run.failures = failures
-    if run.boards_ok == 0:
+    # Every board gone (none failed, none fetched) is reported in the note, not as failed.
+    if run.boards_ok == 0 and run.boards_failed:
         run.status = "failed"
         run.error = "fetch: no board could be fetched"
 

@@ -12,7 +12,12 @@ import httpx
 import pytest
 
 from app.ingest.sources.ashby import AshbyAdapter
-from app.ingest.sources.base import BoardNotFoundError, SourceError, parse_timestamp
+from app.ingest.sources.base import (
+    BoardNotFoundError,
+    SourceError,
+    get_page_json,
+    parse_timestamp,
+)
 from app.ingest.sources.greenhouse import GreenhouseAdapter
 from app.ingest.sources.lever import PAGE_SIZE, LeverAdapter
 from app.ingest.sources.recruitee import RecruiteeAdapter
@@ -209,6 +214,15 @@ async def test_only_a_404_is_board_not_found(adapter: Any) -> None:
     async with client(time_out) as http:
         with pytest.raises(SourceError) as caught:
             await adapter.fetch(http, "board", "Company")
+        assert not isinstance(caught.value, BoardNotFoundError)
+
+
+async def test_a_404_on_a_later_page_is_not_board_not_found() -> None:
+    async with client(lambda _: httpx.Response(404)) as http:
+        with pytest.raises(BoardNotFoundError):
+            await get_page_json(http, "https://example.com/list", True)
+        with pytest.raises(SourceError, match="later page: HTTP 404") as caught:
+            await get_page_json(http, "https://example.com/list", False)
         assert not isinstance(caught.value, BoardNotFoundError)
 
 

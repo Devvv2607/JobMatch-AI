@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from app.ingest.sources.base import SourceError, get_json, parse_timestamp
+from app.ingest.sources.base import SourceError, get_page_json, parse_timestamp
 from app.ingest.types import BoardResult, RawPosting, RawSalary, Workplace
 
 URL = "https://api.lever.co/v0/postings/{site}"
@@ -38,8 +38,8 @@ class LeverAdapter:
         postings: list[RawPosting] = []
         skip = 0
         while True:
-            page = await get_json(
-                http, URL.format(site=board), mode="json", skip=skip, limit=PAGE_SIZE
+            page = await get_page_json(
+                http, URL.format(site=board), skip == 0, mode="json", skip=skip, limit=PAGE_SIZE
             )
             if not isinstance(page, list):
                 raise SourceError("unexpected response shape: expected a list")

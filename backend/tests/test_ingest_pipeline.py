@@ -288,6 +288,38 @@ async def test_a_board_that_404s_on_three_runs_in_a_row_is_gone_and_its_jobs_exp
     assert (rows["1"].status, rows["2"].status) == ("live", "expired")
 
 
+async def test_a_source_whose_only_board_is_gone_counts_its_failed_runs_and_is_not_failed(
+    adapters: dict[str, ScriptedAdapter], session: AsyncSession
+) -> None:
+    lever = adapters["lever"]
+    lever.boards = {"initech": [raw("L1", source="lever", company_name="Initech")]}
+    companies = [*COMPANIES, CompanyEntry("Initech", "lever", "initech", ())]
+    embedder = CountingEmbedder()
+
+    async def run(hours: int) -> IngestRun:
+        async with httpx.AsyncClient() as http:
+            summary = await run_ingest(
+                SessionLocal,
+                http,
+                embedder,
+                companies,
+                get_settings(),
+                sources=("lever",),
+                adapters=adapters,
+                now=T0 + timedelta(hours=hours),
+            )
+        return summary.sources["lever"]
+
+    await run(0)
+    lever.boards = {"initech": BoardNotFoundError()}
+    for hours in (12, 24):  # the only board fails: the source run is failed, and counts
+        assert (await run(hours)).status == "failed"
+    gone = await run(36)
+    assert (gone.status, gone.error, gone.boards_failed, gone.expired) == ("succeeded", None, 0, 1)
+    assert gone.note == "gone (HTTP 404 for 3+ runs in a row): initech"
+    assert (await jobs(session))["L1"].status == "expired"
+
+
 @pytest.mark.parametrize(
     "other",
     [

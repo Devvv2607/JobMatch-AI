@@ -388,18 +388,24 @@ async def elevation_candidates(http: httpx.AsyncClient) -> list[Candidate]:
 
 
 async def _cc_page(http: httpx.AsyncClient, params: dict[str, Any]) -> list[str] | None:
-    """One index page's URLs; None when the page does not exist or kept failing. 5xx and
-    network errors are retried (CC_ATTEMPTS, CC_DELAY_SECONDS apart, growing)."""
+    """One index page's URLs; None when the page does not exist or kept failing. 5xx, 429
+    and network errors are retried (CC_ATTEMPTS, CC_DELAY_SECONDS apart, growing)."""
     for attempt in range(CC_ATTEMPTS):
         await asyncio.sleep(CC_DELAY_SECONDS * (attempt + 1))
         try:
             response = await http.get(CC_INDEX, params=params, timeout=60)
         except httpx.HTTPError:
             continue
-        if response.status_code >= 500:
+        if response.status_code >= 500 or response.status_code == 429:
             continue
         if response.status_code != 200:
-            return None  # e.g. 400/404 past the last page
+            # 400/404 past the last page is normal; on page 0 it means nothing was asked.
+            if params.get("page") == 0:
+                logger.warning(
+                    "common crawl index refused the first page",
+                    extra={"params": params, "status": response.status_code},
+                )
+            return None
         urls = []
         for line in response.text.splitlines():
             try:
