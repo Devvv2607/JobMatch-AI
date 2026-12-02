@@ -98,6 +98,18 @@ range (max $197,010), while the newer opening's $218,900 survives only on the hi
   domain query, `matchType=domain`, does); the index returned 502/504 for some queries on
   2026-12-02, so its pages may need retries.
 
+### Next: board health (owner, 2026-12-03; one PR, branch `board-health`, before 5c)
+
+Approved after #12 merged. One PR, started in a fresh session; stops for review.
+1. **Cursor: fix, don't remove.** Read-only first: check Cursor's careers page (company
+   name Anysphere) and find where its jobs live now (the Ashby board may be renamed, e.g.
+   `anysphere`, or on another job site); then update its config entry.
+2. **Gone boards:** a board that returns HTTP 404 for 3 runs in a row is marked gone and
+   its jobs expire (404 only, not timeouts or 5xx; reported in the run log; tests).
+3. **Workable/Recruitee discovery:** add a per-site filter to Common Crawl discovery
+   (`--ats workable,recruitee`, proposal above), run it for those two (~7 min estimate,
+   network-bound) and review the accepted boards as usual.
+
 ### Catch-up ingest of 2026-11-28: source findings (read-only, dev-setup)
 
 Run `94b960bc` (worker catch-up, 10:23-11:00 UTC, 2,229 s, 1,362 embedded, no errors).
