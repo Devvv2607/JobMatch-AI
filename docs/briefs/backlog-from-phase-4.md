@@ -110,7 +110,8 @@ Approved after #12 merged. One PR, started in a fresh session; stops for review.
    (`--ats workable,recruitee`, proposal above), run it for those two (~7 min estimate,
    network-bound) and review the accepted boards as usual.
 
-**Done on branch board-health (2026-12-03).** Cursor kept configured: its careers page
+**Done on branch board-health (2026-12-03).** Cursor kept configured
+(docs/bench/cursor-board-check-2026-12-03.md): its careers page
 lists no open roles, and no Ashby/Greenhouse/Lever board exists under `cursor` or
 `anysphere`. The 3×404 rule expires its jobs. Gone-board rule and `--ats` built. The
 discovery run (200 candidates, 326.8 s, docs/bench/discovery-commoncrawl-workable-recruitee.json)
