@@ -185,6 +185,35 @@ def test_location_false_positives_from_real_boards(
     assert set(parsed[1]) == countries
 
 
+@pytest.mark.parametrize("text", ["SR", "Sr", "Sr.", "Remote - SR", "DM", "LC", "GD", "KN"])
+def test_name_only_countries_never_match_by_code(text: str) -> None:
+    # "Sr" is Senior in job data; DM, LC, GD and KN are as ambiguous.
+    assert parse_location(text) is None
+
+
+def test_senior_abbreviation_is_not_suriname() -> None:
+    assert parse_location("Sr. Data Engineer") is None
+    assert from_title("Sr. Data Engineer") is None
+    work = work_location(posting(title="SR Data Engineer", locations=["Remote", "SR"]), "")
+    assert "SR" not in work.countries
+
+
+@pytest.mark.parametrize(
+    ("text", "code"),
+    [
+        ("Suriname", "SR"),
+        ("Paramaribo, Suriname", "SR"),
+        ("Dominica", "DM"),
+        ("Saint Lucia", "LC"),
+        ("Grenada", "GD"),
+        ("Saint Kitts and Nevis", "KN"),
+    ],
+)
+def test_name_only_countries_match_by_full_name(text: str, code: str) -> None:
+    parsed = parse_location(text)
+    assert parsed is not None and set(parsed[1]) == {code}
+
+
 def test_explicit_country_outranks_an_indian_state_for_india_eligibility() -> None:
     pakistan = work_location(
         posting(source="recruitee", locations=["Any, Punjab, Pakistan"], workplace="remote"), ""

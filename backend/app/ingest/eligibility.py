@@ -108,7 +108,11 @@ def _scan_group(group: str, *, codes: bool) -> _Scan:
         token = _QUALIFIER_SUFFIX.sub("", token).replace(f" {_AND} ", " and ")
         token = _ANYWHERE_IN.sub("", token) if token not in _ANYWHERE else token
         known = token in g.cities or token in g.countries or token in g.regions
-        if not known and (glued := _CODE_PREFIX.match(token)) and glued.group(1).upper() in g.codes:
+        if (
+            not known
+            and (glued := _CODE_PREFIX.match(token))
+            and glued.group(1).upper() in g.text_codes
+        ):
             token = glued.group(2).strip()
         place: tuple[str, frozenset[str]] | None = None
         if not token or _NOISE.match(token):
@@ -123,7 +127,7 @@ def _scan_group(group: str, *, codes: bool) -> _Scan:
             place = ("country", frozenset({code}))
         elif (
             codes
-            and token.upper() in g.codes
+            and token.upper() in g.text_codes
             and len(token) == 2
             and token not in g.us_state_abbreviations
         ):
