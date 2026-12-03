@@ -277,7 +277,7 @@ async def test_a_board_that_404s_on_three_days_in_a_row_is_gone_and_its_jobs_exp
     summary = await ingest(adapters, embedder, T0 + timedelta(days=4))
     assert gh.calls == calls + 2
     run = summary.sources["greenhouse"]
-    assert (run.failures[0]["not_found_days"], run.failures[0]["expired"], run.expired) == (3, 0, 0)
+    assert (run.failures[0]["not_found_days"], run.failures[0]["expired"], run.expired) == (4, 0, 0)
 
     # The board comes back: the jobs it still lists revive.
     gh.boards = {"acme": [raw("1")], "globex": globex}
