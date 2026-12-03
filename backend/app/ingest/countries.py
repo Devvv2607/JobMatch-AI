@@ -18,6 +18,8 @@ class Gazetteer:
     us_state_abbreviations: frozenset[str]
     regions: dict[str, frozenset[str]]  # region phrase -> codes
     codes: frozenset[str]
+    # Codes free text may name a country by (all codes but name_only_codes).
+    text_codes: frozenset[str]
 
 
 @cache
@@ -33,6 +35,7 @@ def gazetteer() -> Gazetteer:
         us_state_abbreviations=frozenset(raw["us_states"]["abbreviations"]),
         regions={name: frozenset(codes) for name, codes in raw["regions"].items()},
         codes=frozenset(raw["countries"]),
+        text_codes=frozenset(raw["countries"]) - frozenset(raw.get("name_only_codes", [])),
     )
 
 

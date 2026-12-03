@@ -94,6 +94,39 @@ countries:
   JO: [jordan]
   SV: [el salvador]
   SC: [seychelles]
+  # Added 2026-12-03 from the boards rejected in the board-health review.
+  EC: [ecuador]
+  PR: [puerto rico]
+  AF: [afghanistan]
+  TJ: [tajikistan]
+  UZ: [uzbekistan]
+  BA: [bosnia and herzegovina, bosnia]
+  BO: [bolivia]
+  GT: [guatemala]
+  HN: [honduras]
+  NI: [nicaragua]
+  PA: [panama, panamá]
+  PY: [paraguay]
+  VE: [venezuela]
+  DO: [dominican republic]
+  # Added 2026-12-03: Jamaica (a live Clipboard job) and the other Caribbean and Latin
+  # American countries the list lacked. Full names only: these codes are listed under
+  # name_only_codes, so free text never matches them as codes ("Sr" is Senior).
+  JM: [jamaica]
+  CU: [cuba]
+  HT: [haiti]
+  TT: [trinidad and tobago]
+  BB: [barbados]
+  BS: [bahamas, the bahamas]
+  BZ: [belize]
+  GY: [guyana]
+  SR: [suriname]
+  DM: [dominica]
+  GD: [grenada]
+  LC: [saint lucia]
+  VC: [saint vincent and the grenadines]
+  AG: [antigua and barbuda]
+  KN: [saint kitts and nevis]
 
 cities:
   IN: [bengaluru, bangalore, mumbai, bombay, new delhi, delhi, delhi ncr, ncr, gurugram, gurgaon,
@@ -156,6 +189,9 @@ cities:
   ZA: [johannesburg, cape town]
   KW: [kuwait city]
   KZ: [almaty, astana]
+
+# Countries matched in free text by full name only, never by their two-letter code.
+name_only_codes: [JM, CU, HT, TT, BB, BS, BZ, GY, SR, DM, GD, LC, VC, AG, KN]
 
 # US states: full names and two-letter abbreviations (abbreviations only match as the last
 # part of a comma-separated location, as in "Austin, TX"). "IN" (Indiana) is left out:
