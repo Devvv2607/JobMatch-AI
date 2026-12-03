@@ -43,10 +43,10 @@ Each `make` target is a single command; the command itself is listed so `make` i
 | `make reset` | `docker compose down -v` (deletes all data) |
 | `make ps` | `docker compose ps -a` |
 | `make logs` | `docker compose logs -f api worker` |
-| `make test` | `docker compose run --rm api pytest -n 4 -m "not slow"` (fast tests, parallel) |
-| `make test-all` | `docker compose run --rm api pytest -n 4 --cov=app --cov-report=term-missing` (everything, as CI) |
-| `make lint` | `docker compose run --rm --no-deps api sh -c "ruff check . && ruff format --check ."` |
-| `make typecheck` | `docker compose run --rm --no-deps api mypy app tests scripts` |
+| `make test` | `docker compose run --rm -v ./backend/app:/app/app -v ./backend/tests:/app/tests -v ./backend/alembic:/app/alembic -v ./backend/pyproject.toml:/app/pyproject.toml -v ./backend/alembic.ini:/app/alembic.ini -e JOBMATCH_TEST_TREE_HASH=$(sh backend/scripts/tree_hash.sh) api pytest -n 4 -m "not slow"` (fast tests, parallel, on the working tree: the code is mounted and its hash checked in the container; without the variable the check is skipped, but the mounts still matter) |
+| `make test-all` | `docker compose run --rm -v ./backend/app:/app/app -v ./backend/tests:/app/tests -v ./backend/alembic:/app/alembic -v ./backend/pyproject.toml:/app/pyproject.toml -v ./backend/alembic.ini:/app/alembic.ini -e JOBMATCH_TEST_TREE_HASH=$(sh backend/scripts/tree_hash.sh) api pytest -n 4 --cov=app --cov-report=term-missing` (everything, as CI) |
+| `make lint` | `docker compose run --rm --no-deps -v ./backend/app:/app/app -v ./backend/tests:/app/tests -v ./backend/alembic:/app/alembic -v ./backend/pyproject.toml:/app/pyproject.toml -v ./backend/alembic.ini:/app/alembic.ini -v ./backend/scripts:/app/scripts api sh -c "ruff check . && ruff format --check ."` |
+| `make typecheck` | `docker compose run --rm --no-deps -v ./backend/app:/app/app -v ./backend/tests:/app/tests -v ./backend/alembic:/app/alembic -v ./backend/pyproject.toml:/app/pyproject.toml -v ./backend/alembic.ini:/app/alembic.ini -v ./backend/scripts:/app/scripts api mypy app tests scripts` |
 | `make migrate` | `docker compose run --rm migrate` |
 | `make openapi` | `docker compose run --rm --no-deps -T api python -m scripts.export_openapi > frontend/openapi.json && npm --prefix frontend run gen:api` |
 | `make fe-check` | `npm --prefix frontend run lint && npm --prefix frontend run typecheck && npm --prefix frontend run build` |
