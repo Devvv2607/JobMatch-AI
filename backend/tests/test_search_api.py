@@ -204,7 +204,7 @@ async def test_dealbreakers_filter_results_and_label_what_they_ruled_out(
         str(pool["python_us"]): [
             {
                 "kind": "work_eligibility",
-                "rule": "Open to candidates in IN",
+                "rule": "Open to candidates in India",
                 "outcome": "violates",
                 "reason": None,
             }
@@ -216,7 +216,7 @@ async def test_dealbreakers_filter_results_and_label_what_they_ruled_out(
     assert flagged["explanation"]["flags"] == [
         {
             "kind": "work_eligibility",
-            "rule": "Open to candidates in IN",
+            "rule": "Open to candidates in India",
             "reason": "The posting does not say where the job can be done from",
         }
     ]

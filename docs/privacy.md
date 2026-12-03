@@ -112,7 +112,7 @@ Signed out, "Clear my data" removes the profile and marks from that browser only
   default 365) is deleted, with everything in it, using the account version of the same
   function.
 - A daily worker cron (03:20) runs it.
-- Tested with a frozen clock: 364 days kept, 365.5 days kept, 366 days deleted.
+- Tested with a frozen clock: 364 and exactly 365 days kept; 365.5 and 366 days deleted.
 - The app sends no email, so **there is no warning before deletion**. The profile page
   says so.
 

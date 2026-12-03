@@ -123,8 +123,9 @@ def test_explain_builds_the_object_from_structured_fields() -> None:
 
 
 def test_a_request_needs_a_query_or_profile_skills() -> None:
-    with pytest.raises(ValidationError):
-        SearchRequest()
+    # No profile at all is valid: the API then uses the user's stored profile
+    # (app/api/search.py), and refuses if that has nothing to search with either.
+    assert not SearchRequest().has_search_terms()
     with pytest.raises(ValidationError):
         SearchRequest(query="   ", profile=SearchProfile(years_experience=3))
     request = SearchRequest(profile=SearchProfile(skills=["postgres", "Python", "python"]))

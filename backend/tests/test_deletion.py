@@ -192,7 +192,10 @@ async def _age(session: AsyncSession, user: dict[str, Any], now: datetime, days:
     await session.commit()
 
 
-@pytest.mark.parametrize(("days", "deleted"), [(364, False), (365.5, False), (366, True)])
+# "More than 365 days": exactly 365 is kept, anything past it goes.
+@pytest.mark.parametrize(
+    ("days", "deleted"), [(364, False), (365, False), (365.5, True), (366, True)]
+)
 async def test_inactive_accounts_are_deleted_after_365_days_with_a_frozen_clock(
     client: httpx.AsyncClient, session: AsyncSession, days: float, deleted: bool
 ) -> None:
