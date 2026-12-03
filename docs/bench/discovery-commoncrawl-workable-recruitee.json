@@ -1,0 +1,73 @@
+{
+  "source": "commoncrawl",
+  "candidates": 200,
+  "boards_found": 143,
+  "found_by": {
+    "index": 143,
+    "name_check:board_from_index": 6
+  },
+  "verified_live": 143,
+  "accepted_india": 6,
+  "already_known": 0,
+  "failures": {
+    "no live board found": 57,
+    "board has no India-eligible job": 135,
+    "India-eligible share under 5% and under 20 jobs": 2
+  },
+  "seconds": 326.8,
+  "added_to_companies_discovered": 6,
+  "ats": [
+    "workable",
+    "recruitee"
+  ],
+  "accepted": [
+    {
+      "name": "2070Health",
+      "ats": "workable",
+      "token": "2070health",
+      "jobs": 112,
+      "india_eligible": 111,
+      "name_check": "board_from_index"
+    },
+    {
+      "name": "360Dialog Gmbh",
+      "ats": "workable",
+      "token": "360dialog-gmbh",
+      "jobs": 16,
+      "india_eligible": 1,
+      "name_check": "board_from_index"
+    },
+    {
+      "name": "Allshoretalent",
+      "ats": "recruitee",
+      "token": "allshoretalent",
+      "jobs": 18,
+      "india_eligible": 3,
+      "name_check": "board_from_index"
+    },
+    {
+      "name": "Anywhereworks",
+      "ats": "recruitee",
+      "token": "anywhereworks",
+      "jobs": 2,
+      "india_eligible": 2,
+      "name_check": "board_from_index"
+    },
+    {
+      "name": "Acclaro",
+      "ats": "workable",
+      "token": "acclaro",
+      "jobs": 21,
+      "india_eligible": 6,
+      "name_check": "board_from_index"
+    },
+    {
+      "name": "Accurant",
+      "ats": "workable",
+      "token": "accurant",
+      "jobs": 12,
+      "india_eligible": 3,
+      "name_check": "board_from_index"
+    }
+  ]
+}

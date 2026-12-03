@@ -760,3 +760,21 @@ companies:
     india_eligible: 4
     remote: 6
     name_check: board_from_index
+- name: 2070Health
+  ats: workable
+  token: 2070health
+  discovered_via: commoncrawl
+  verified:
+    jobs: 112
+    india_eligible: 111
+    remote: 1
+    name_check: board_from_index
+- name: Accurant
+  ats: workable
+  token: accurant
+  discovered_via: commoncrawl
+  verified:
+    jobs: 12
+    india_eligible: 3
+    remote: 6
+    name_check: board_from_index

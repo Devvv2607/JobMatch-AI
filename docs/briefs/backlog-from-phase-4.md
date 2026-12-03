@@ -98,6 +98,41 @@ range (max $197,010), while the newer opening's $218,900 survives only on the hi
   domain query, `matchType=domain`, does); the index returned 502/504 for some queries on
   2026-12-02, so its pages may need retries.
 
+### Next: board health (owner, 2026-12-03; one PR, branch `board-health`, before 5c)
+
+Approved after #12 merged. One PR, started in a fresh session; stops for review.
+1. **Cursor: fix, don't remove.** Read-only first: check Cursor's careers page (company
+   name Anysphere) and find where its jobs live now (the Ashby board may be renamed, e.g.
+   `anysphere`, or on another job site); then update its config entry.
+2. **Gone boards:** a board that returns HTTP 404 for 3 runs in a row is marked gone and
+   its jobs expire (404 only, not timeouts or 5xx; reported in the run log; tests).
+3. **Workable/Recruitee discovery:** add a per-site filter to Common Crawl discovery
+   (`--ats workable,recruitee`, proposal above), run it for those two (~7 min estimate,
+   network-bound) and review the accepted boards as usual.
+
+**Done on branch board-health (2026-12-03).** Cursor kept configured
+(docs/bench/cursor-board-check-2026-12-03.md): its careers page
+lists no open roles, and no Ashby/Greenhouse/Lever board exists under `cursor` or
+`anysphere`. The gone-board rule (HTTP 404 on 3 different days) expires its jobs. Gone-board rule and `--ats` built. The
+discovery run (200 candidates, 326.8 s, docs/bench/discovery-commoncrawl-workable-recruitee.json)
+accepted 6; review kept 2 (Workable `2070health`, `accurant`) and rejected 4 into
+`discovery_rejected.yaml`.
+
+**Open, from that review: India-eligibility false positives** (each found on a real board;
+not fixed in board-health):
+- `Any, Punjab, Pakistan` (Recruitee location) is read as India: Punjab is matched as
+  an Indian state although the country is Pakistan.
+- `Anywhere in, Ohio, United States` (Recruitee) is read as worldwide.
+- A description saying "worldwide" makes a job worldwide even when its title or location
+  limits it (`Support Specialist (EMEA) - Remote`; Acclaro's locale-specific translators).
+
+**Open, from the race review (2026-12-03), pre-existing, not changed in board-health:**
+`app/ingest/lock.py`: if the lock refresher's Redis call raises, the refresher task dies
+and `finally` re-raises that error, so the release is skipped and the run's result is
+replaced by the error; if a refresh finds the lock lost, the run continues without it.
+Fix: catch Redis errors in the refresher (log, retry), and stop or flag a run that lost
+its lock.
+
 ### Catch-up ingest of 2026-11-28: source findings (read-only, dev-setup)
 
 Run `94b960bc` (worker catch-up, 10:23-11:00 UTC, 2,229 s, 1,362 embedded, no errors).

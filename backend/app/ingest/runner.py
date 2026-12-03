@@ -9,8 +9,10 @@ import time
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import select, update
@@ -29,7 +31,13 @@ from app.ingest.embed import (
 from app.ingest.normalise import NormalisedJob, normalise
 from app.ingest.sources.adzuna import AdzunaAdapter
 from app.ingest.sources.ashby import AshbyAdapter
-from app.ingest.sources.base import USER_AGENT, Adapter, SourceError
+from app.ingest.sources.base import (
+    BOARD_NOT_FOUND,
+    USER_AGENT,
+    Adapter,
+    BoardNotFoundError,
+    SourceError,
+)
 from app.ingest.sources.greenhouse import GreenhouseAdapter
 from app.ingest.sources.himalayas import HimalayasAdapter
 from app.ingest.sources.lever import LeverAdapter
@@ -38,6 +46,7 @@ from app.ingest.sources.remotive import RemotiveAdapter
 from app.ingest.sources.smartrecruiters import SmartRecruitersAdapter
 from app.ingest.sources.workable import WorkableAdapter
 from app.ingest.store import (
+    expire_gone_board,
     expire_removed_boards,
     expire_unseen_since,
     mark_stale,
@@ -103,6 +112,18 @@ INCOMPLETE = "incomplete: "
 # in a row (the current one included) is logged as an error: jobs past the cap may be
 # closed and never expire until a complete fetch.
 INCOMPLETE_ALERT_RUNS = 3
+# A board whose own URL returns HTTP 404 on this many calendar dates (in
+# INGEST_CRON_TIMEZONE, the current run's included), with every run of its source in
+# between also a 404 for it, is gone: its jobs expire, and it no longer counts as a failed
+# board. Several runs on one date count once, so a burst of manual runs on one date cannot
+# expire a board. Dates, not 24 h periods: runs at 23:55, 00:05 and the next 03:00 are 3
+# dates, so the shortest path to gone is about 27 h; on the daily cron it is 3 days. Only
+# a 404 counts; a timeout, a 5xx or a successful fetch ends the streak, and so does a run
+# that recorded no failures (interrupted, or its store failed). The board stays configured
+# and is still fetched, so it revives if it comes back.
+GONE_AFTER_NOT_FOUND_DAYS = 3
+# How many of the source's past runs the streak looks back over (several a day at most).
+NOT_FOUND_LOOKBACK_RUNS = 60
 
 
 @dataclass
@@ -374,12 +395,16 @@ async def _fetch_and_store(
 
     ok_company_ids: list[uuid.UUID] = []
     index = await CompanyIndex.load(session) if source in FEED_SOURCES else None
-    failures: list[dict[str, str]] = []
+    failures: list[dict[str, Any]] = []
+    not_found: list[tuple[dict[str, Any], Company]] = []
     any_incomplete = False
     to_store: list[tuple[NormalisedJob, uuid.UUID]] = []
     for (board, company), result in zip(boards, results, strict=True):
         if isinstance(result, SourceError):
-            failures.append({"board": board, "error": str(result)})
+            entry: dict[str, Any] = {"board": board, "error": str(result)}
+            failures.append(entry)
+            if isinstance(result, BoardNotFoundError) and company is not None:
+                not_found.append((entry, company))
             continue
         run.boards_ok += 1
         if not result.complete:
@@ -423,8 +448,13 @@ async def _fetch_and_store(
             None if source in FEED_SOURCES else ok_company_ids,
             settings.ingest_expire_after_missed_runs,
         )
+    if not_found:
+        tz = ZoneInfo(settings.ingest_cron_timezone)
+        run.expired += await _handle_not_found(session, source, not_found, run, now, tz)
     run.boards_failed = sum(
-        1 for f in failures if not f["error"].startswith(("posting ", INCOMPLETE))
+        1
+        for f in failures
+        if not f["error"].startswith(("posting ", INCOMPLETE)) and not f.get("gone")
     )
     if any_incomplete:
         streak = 1 + await _incomplete_streak(session, source)
@@ -435,7 +465,8 @@ async def _fetch_and_store(
                 extra={"source": source, "runs": streak},
             )
     run.failures = failures
-    if run.boards_ok == 0:
+    # Every board gone (none failed, none fetched) is reported in the note, not as failed.
+    if run.boards_ok == 0 and run.boards_failed:
         run.status = "failed"
         run.error = "fetch: no board could be fetched"
 
@@ -457,6 +488,72 @@ async def _expire_removed(session: AsyncSession, source: str, company_ids: list[
     elif removed:
         logger.info("jobs of removed boards expired", extra={"source": source, "jobs": removed})
     return removed
+
+
+async def _handle_not_found(
+    session: AsyncSession,
+    source: str,
+    not_found: list[tuple[dict[str, Any], Company]],
+    run: IngestRun,
+    now: datetime,
+    tz: ZoneInfo,
+) -> int:
+    """Counts the days of each 404 board's unbroken 404 streak; a board at
+    GONE_AFTER_NOT_FOUND_DAYS is gone: its jobs expire and its failures entry says so.
+    Returns the jobs expired."""
+    days = await _not_found_days(session, source, {e["board"] for e, _ in not_found}, tz)
+    today = now.astimezone(tz).date()
+    expired = 0
+    gone: list[str] = []
+    for entry, company in not_found:
+        streak = len(days.get(entry["board"], set()) | {today})
+        entry["not_found_days"] = streak
+        if streak < GONE_AFTER_NOT_FOUND_DAYS:
+            continue
+        entry["gone"] = True
+        jobs = await expire_gone_board(session, source, company.id)
+        entry["expired"] = jobs
+        expired += jobs
+        gone.append(entry["board"])
+        logger.warning(
+            "board gone: HTTP 404 on several days in a row; its jobs expired",
+            extra={"source": source, "board": entry["board"], "days": streak, "expired": jobs},
+        )
+    if gone:
+        run.note = (
+            f"gone (HTTP 404 on {GONE_AFTER_NOT_FOUND_DAYS}+ days in a row): " + ", ".join(gone)
+        )[:500]
+    return expired
+
+
+async def _not_found_days(
+    session: AsyncSession, source: str, boards: set[str], tz: ZoneInfo
+) -> dict[str, set[date]]:
+    """For each board, the dates (in `tz`) of the source's latest finished runs, before
+    this one, that recorded it as not found (HTTP 404), back to the first run that did not:
+    the board fetched, another error, or absent from the run (not configured then).
+    Matched on the fixed error text, so runs recorded before this rule count too."""
+    rows = await session.execute(
+        select(IngestRun.started_at, IngestRun.failures)
+        .where(
+            IngestRun.source == source,
+            IngestRun.status.in_(("succeeded", "partial", "failed")),
+        )
+        .order_by(IngestRun.started_at.desc())
+        .limit(NOT_FOUND_LOOKBACK_RUNS)
+    )
+    days: dict[str, set[date]] = {board: set() for board in boards}
+    open_ = set(boards)
+    for started_at, failures in rows:
+        if not open_:
+            break
+        missing = {f.get("board") for f in failures or [] if f.get("error") == BOARD_NOT_FOUND}
+        for board in list(open_):
+            if board in missing:
+                days[board].add(started_at.astimezone(tz).date())
+            else:
+                open_.discard(board)
+    return days
 
 
 async def _incomplete_streak(session: AsyncSession, source: str) -> int:

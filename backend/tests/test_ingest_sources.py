@@ -12,10 +12,17 @@ import httpx
 import pytest
 
 from app.ingest.sources.ashby import AshbyAdapter
-from app.ingest.sources.base import SourceError, parse_timestamp
+from app.ingest.sources.base import (
+    BoardNotFoundError,
+    SourceError,
+    get_page_json,
+    parse_timestamp,
+)
 from app.ingest.sources.greenhouse import GreenhouseAdapter
 from app.ingest.sources.lever import PAGE_SIZE, LeverAdapter
+from app.ingest.sources.recruitee import RecruiteeAdapter
 from app.ingest.sources.remotive import ATTRIBUTION, RemotiveAdapter
+from app.ingest.sources.workable import WorkableAdapter
 from app.ingest.types import RawSalary
 
 FIXTURES = Path(__file__).parent / "fixtures" / "ingest"
@@ -181,6 +188,55 @@ async def test_unexpected_shapes_and_non_json_become_source_errors(adapter: Any)
     async with client(lambda _: httpx.Response(200, text="<html>maintenance</html>")) as http:
         with pytest.raises(SourceError, match="not JSON"):
             await adapter.fetch(http, "board", "Company")
+
+
+@pytest.mark.parametrize(
+    "adapter",
+    [GreenhouseAdapter(), LeverAdapter(), AshbyAdapter(), RecruiteeAdapter(), WorkableAdapter()],
+)
+async def test_only_a_404_is_board_not_found(adapter: Any) -> None:
+    async with client(lambda _: httpx.Response(404)) as http:
+        with pytest.raises(BoardNotFoundError, match=r"board not found \(HTTP 404\)"):
+            await adapter.fetch(http, "board", "Company")
+    for status in (500, 502, 503, 429, 410):
+
+        def respond(_: httpx.Request, status: int = status) -> httpx.Response:
+            return httpx.Response(status)
+
+        async with client(respond) as http:
+            with pytest.raises(SourceError) as caught:
+                await adapter.fetch(http, "board", "Company")
+            assert not isinstance(caught.value, BoardNotFoundError), status
+
+    def time_out(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    async with client(time_out) as http:
+        with pytest.raises(SourceError) as caught:
+            await adapter.fetch(http, "board", "Company")
+        assert not isinstance(caught.value, BoardNotFoundError)
+
+
+async def test_lever_a_404_on_page_two_is_not_board_not_found() -> None:
+    full_page = [dict(fixture("lever_postings.json")[0], id=f"p-{i}") for i in range(PAGE_SIZE)]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        first = request.url.params["skip"] == "0"
+        return httpx.Response(200, json=full_page) if first else httpx.Response(404)
+
+    async with client(handler) as http:
+        with pytest.raises(SourceError, match="later page: HTTP 404") as caught:
+            await LeverAdapter().fetch(http, "cred", "CRED")
+    assert not isinstance(caught.value, BoardNotFoundError)
+
+
+async def test_a_404_on_a_later_page_is_not_board_not_found() -> None:
+    async with client(lambda _: httpx.Response(404)) as http:
+        with pytest.raises(BoardNotFoundError):
+            await get_page_json(http, "https://example.com/list", True)
+        with pytest.raises(SourceError, match="later page: HTTP 404") as caught:
+            await get_page_json(http, "https://example.com/list", False)
+        assert not isinstance(caught.value, BoardNotFoundError)
 
 
 async def test_network_failures_become_source_errors() -> None:

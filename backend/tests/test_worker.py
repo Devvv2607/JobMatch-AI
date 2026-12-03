@@ -25,7 +25,11 @@ def test_daily_ingest_is_on_by_default_at_three_am_india_time() -> None:
     assert ingest.unique is True
     assert settings.ingest_cron_timezone == "Asia/Kolkata"
     assert str(WorkerSettings.timezone) == get_settings().ingest_cron_timezone
-    assert ingest_jobs in WorkerSettings.functions  # enqueue-able by name (catch-up)
+    # Enqueue-able by name (catch-up), keeping no result: a kept result key would make arq
+    # refuse the next catch-up (same job id) for an hour.
+    registered = [f for f in WorkerSettings.functions if f.name == "ingest_jobs"]
+    assert len(registered) == 1
+    assert (registered[0].coroutine, registered[0].keep_result_s) == (ingest_jobs, 0)
 
 
 def test_ingest_cron_can_be_turned_off_or_moved() -> None:

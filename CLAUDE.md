@@ -78,6 +78,7 @@ request conflict, say so and ask: don't pick one silently.
   `-e VAR=<default>`. CI is the merge gate.
 - Docker eval targets mount the current code (`EVAL_RUN` in the Makefile); images bake
   code in, so rebuild only when dependencies change.
+- After merging app code, restart services with `docker compose up -d --build`.
 
 ## How a phase runs
 1. Start from its brief (`/phase-start <n>`): branch `phase-<n>-<name>` from an
@@ -131,9 +132,10 @@ Failure modes:
 - a hook timeout (60 s): the command runs.
 
 `/status` starts with a guard self-check. It runs the hook command from
-`.claude/settings.json`, with `sh` taken from PATH as Claude Code takes it: a harmless
-probe must be refused and a normal command allowed. If it says GUARD NOT WORKING, fix
-that before anything else.
+`.claude/settings.json`, with `sh` taken from PATH as Claude Code takes it, or, in a plain
+PowerShell without Git's tools on PATH, Git for Windows' own `sh.exe` (it prints which):
+a harmless probe must be refused and a normal command allowed. If it says GUARD NOT
+WORKING, fix that before anything else.
 
 Tests: `python -m pytest .claude/hooks -q -p no:cacheprovider` (also run in CI). Don't
 weaken a rule to get a command through; ask the owner.

@@ -215,6 +215,17 @@ class Settings(BaseSettings):
         return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
 
     @model_validator(mode="after")
+    def _check_ingest_cron_hours(self) -> "Settings":
+        """A bad hour (e.g. 24) would crash the worker on start: no cron, no catch-up."""
+        try:
+            hours = self.ingest_cron_hour_set
+        except ValueError as exc:
+            raise ValueError(f"INGEST_CRON_HOURS must be comma-separated hours: {exc}") from exc
+        if bad := sorted(h for h in hours if not 0 <= h <= 23):
+            raise ValueError(f"INGEST_CRON_HOURS: hours must be 0-23, got {bad}")
+        return self
+
+    @model_validator(mode="after")
     def _refuse_dev_secret_in_production(self) -> "Settings":
         if self.environment == "production":
             if self.jwt_secret == DEV_JWT_SECRET or len(self.jwt_secret) < 32:

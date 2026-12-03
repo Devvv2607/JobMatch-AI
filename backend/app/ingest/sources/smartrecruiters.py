@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 
-from app.ingest.sources.base import SourceError, get_json, parse_timestamp
+from app.ingest.sources.base import SourceError, get_json, get_page_json, parse_timestamp
 from app.ingest.types import BoardResult, RawPosting, RawSalary, Workplace
 
 LIST_URL = "https://api.smartrecruiters.com/v1/companies/{company}/postings"
@@ -33,7 +33,9 @@ class SmartRecruitersAdapter:
         offset = 0
         total = 0
         while True:
-            data = await get_json(http, LIST_URL.format(company=board), limit=100, offset=offset)
+            data = await get_page_json(
+                http, LIST_URL.format(company=board), offset == 0, limit=100, offset=offset
+            )
             try:
                 page = list(data["content"])
                 total = int(data.get("totalFound") or 0)
