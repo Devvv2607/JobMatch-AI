@@ -18,7 +18,7 @@ Git Bash with curl.
 The checks found no public board for Cursor.
 
 Owner's decision (2026-12-03): keep the `companies.yaml` entry. The gone-board rule (HTTP 404
-on 3 runs in a row) expires its jobs. If the board comes back, the next fetch revives
+on 3 different days in a row, since 2026-12-03) expires its jobs. If the board comes back, the next fetch revives
 them.
 
 Caveat: the roles list could be filled in client-side by an endpoint that the scripts

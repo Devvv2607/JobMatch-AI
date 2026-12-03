@@ -3,9 +3,10 @@
 Keeps the pool fresh without anyone running a command:
 - a daily ingest at INGEST_CRON_HOURS:INGEST_CRON_MINUTE in INGEST_CRON_TIMEZONE
   (default 03:00 Asia/Kolkata), which also embeds what changed and rebuilds BM25;
-- on start, if the last successful ingest is older than INGEST_CATCHUP_AFTER_HOURS (or
-  there is none), one catch-up ingest is enqueued under a fixed job id, so restarts
-  cannot stack several;
+- on start, one catch-up ingest is enqueued (under a fixed job id, so restarts cannot
+  stack several) if there is no successful ingest, if the last one is older than
+  INGEST_CATCHUP_AFTER_HOURS, or if it finished before the most recent scheduled slot
+  (the laptop was asleep or off at 03:00: arq does not run a missed cron job);
 - every ingest holds the Redis ingest lock (app/ingest/lock.py), so the cron, a
   catch-up and a manual `make ingest` never overlap.
 
@@ -80,22 +81,46 @@ async def ingest_jobs(ctx: dict[Any, Any]) -> dict[str, Any]:
     return {"run_id": str(summary.run_id), "seconds": summary.seconds, "embedded": summary.embedded}
 
 
+def last_scheduled_slot(now: datetime, settings: Settings) -> datetime | None:
+    """The most recent scheduled ingest time at or before `now` (in UTC), or None when no
+    hour is configured."""
+    tz = ZoneInfo(settings.ingest_cron_timezone)
+    local = now.astimezone(tz)
+    slots = [
+        datetime.combine(
+            local.date() - timedelta(days=back), datetime.min.time(), tzinfo=tz
+        ).replace(hour=hour, minute=settings.ingest_cron_minute)
+        for back in (0, 1)
+        for hour in settings.ingest_cron_hour_set
+    ]
+    past = [slot for slot in slots if slot <= local]
+    return max(past).astimezone(UTC) if past else None
+
+
 async def enqueue_catchup_if_stale(
     pool: ArqRedis, settings: Settings, now: datetime | None = None
 ) -> str:
-    """Enqueues one ingest when the pool is stale. Returns what it did, for the log."""
+    """Enqueues one ingest when the pool is stale: no success, the last one too old, or a
+    scheduled slot missed since it. Returns what it did, for the log."""
     now = now or datetime.now(UTC)
     async with SessionLocal() as session:
         last = (await freshness(session)).last_success_at
     max_age = timedelta(hours=settings.ingest_catchup_after_hours)
-    if last is not None and now - last < max_age:
+    slot = last_scheduled_slot(now, settings)
+    if last is None:
+        reason = "no successful ingest"
+    elif now - last >= max_age:
+        reason = f"last success {last.isoformat()}, older than {max_age}"
+    elif slot is not None and last < slot:
+        reason = f"missed the {slot.isoformat()} slot (last success {last.isoformat()})"
+    else:
         return f"fresh (last success {last.isoformat()})"
     if holder := await lock_holder(redis):
-        return f"stale, but a run is in progress ({holder})"
+        return f"stale ({reason}), but a run is in progress ({holder})"
     job = await pool.enqueue_job("ingest_jobs", _job_id=CATCHUP_JOB_ID)
     if job is None:  # arq refuses a second job with the same id while one exists
-        return "stale, catch-up already queued"
-    return f"stale (last success {last.isoformat() if last else 'never'}), catch-up enqueued"
+        return f"stale ({reason}), catch-up already queued"
+    return f"stale ({reason}), catch-up enqueued"
 
 
 def cron_jobs(settings: Settings) -> list[CronJob]:

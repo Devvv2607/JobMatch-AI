@@ -19,11 +19,22 @@ from app.ingest.lock import LOCK_KEY, IngestLockedError, ingest_lock
 from app.models import IngestRun
 from app.retrieval.filters import allowed_ids, outcomes
 from app.retrieval.rules import PostedWithinDays
-from app.worker import CATCHUP_JOB_ID, enqueue_catchup_if_stale
+from app.worker import CATCHUP_JOB_ID, enqueue_catchup_if_stale, last_scheduled_slot
 from tests.helpers import bearer, register
 from tests.search_helpers import add_company, add_job
 
 NOW = datetime(2026, 11, 24, 6, 0, tzinfo=UTC)
+# NOW is 2026-11-24 11:30 IST; the default slot is 03:00 IST (2026-11-23 21:30 UTC).
+SLOT = datetime(2026, 11, 23, 21, 30, tzinfo=UTC)
+# The defaults, pinned: a local .env must not move the slot (CI has none).
+CRON = get_settings().model_copy(
+    update={
+        "ingest_cron_hours": "3",
+        "ingest_cron_minute": 0,
+        "ingest_cron_timezone": "Asia/Kolkata",
+        "ingest_catchup_after_hours": 24.0,
+    }
+)
 
 
 @pytest.fixture
@@ -62,8 +73,8 @@ async def test_a_stale_pool_enqueues_exactly_one_catch_up(
     session: AsyncSession, pool: ArqRedis
 ) -> None:
     await add_run(session, NOW - timedelta(hours=30), "succeeded")
-    first = await enqueue_catchup_if_stale(pool, get_settings(), NOW)
-    second = await enqueue_catchup_if_stale(pool, get_settings(), NOW)  # e.g. a restart
+    first = await enqueue_catchup_if_stale(pool, CRON, NOW)
+    second = await enqueue_catchup_if_stale(pool, CRON, NOW)  # e.g. a restart
     assert "enqueued" in first and "already queued" in second
     assert await queued(pool) == [CATCHUP_JOB_ID]
 
@@ -72,15 +83,58 @@ async def test_no_successful_ingest_at_all_counts_as_stale(
     session: AsyncSession, pool: ArqRedis
 ) -> None:
     await add_run(session, NOW - timedelta(hours=1), "failed")
-    assert "never" in await enqueue_catchup_if_stale(pool, get_settings(), NOW)
+    assert "no successful ingest" in await enqueue_catchup_if_stale(pool, CRON, NOW)
     assert await queued(pool) == [CATCHUP_JOB_ID]
 
 
 async def test_a_fresh_pool_enqueues_nothing(session: AsyncSession, pool: ArqRedis) -> None:
     await add_run(session, NOW - timedelta(hours=30), "succeeded")
     await add_run(session, NOW - timedelta(hours=2), "partial")  # partial still counts
-    assert (await enqueue_catchup_if_stale(pool, get_settings(), NOW)).startswith("fresh")
+    assert (await enqueue_catchup_if_stale(pool, CRON, NOW)).startswith("fresh")
     assert await queued(pool) == []
+
+
+async def test_a_missed_slot_enqueues_a_catch_up_although_the_pool_is_under_24_h_old(
+    session: AsyncSession, pool: ArqRedis
+) -> None:
+    """2026-12-03: the laptop was off at 03:00 IST; the last success (20:35 IST the day
+    before) was only ~15 h old on restart, so the age rule alone skipped the night."""
+    await add_run(session, NOW - timedelta(hours=15), "succeeded")
+    outcome = await enqueue_catchup_if_stale(pool, CRON, NOW)
+    assert outcome.startswith("stale (missed the 2026-11-23T21:30:00+00:00 slot")
+    assert outcome.endswith("catch-up enqueued")
+    assert await queued(pool) == [CATCHUP_JOB_ID]
+
+
+async def test_a_success_after_the_slot_is_fresh(session: AsyncSession, pool: ArqRedis) -> None:
+    await add_run(session, SLOT + timedelta(minutes=35), "succeeded")  # the 03:00 run itself
+    assert (await enqueue_catchup_if_stale(pool, CRON, NOW)).startswith("fresh")
+    assert await queued(pool) == []
+
+
+async def test_over_24_h_is_still_stale_without_any_slot(
+    session: AsyncSession, pool: ArqRedis
+) -> None:
+    settings = CRON.model_copy(update={"ingest_cron_hours": ""})  # no slot at all
+    await add_run(session, NOW - timedelta(hours=30), "succeeded")
+    outcome = await enqueue_catchup_if_stale(pool, settings, NOW)
+    assert "older than 1 day" in outcome and outcome.endswith("catch-up enqueued")
+
+
+@pytest.mark.parametrize(
+    ("now", "hours", "slot"),
+    [
+        (NOW, "3", SLOT),  # 11:30 IST: today's 03:00
+        (SLOT - timedelta(seconds=1), "3", SLOT - timedelta(days=1)),  # 02:59:59: yesterday's
+        (SLOT, "3", SLOT),  # exactly 03:00
+        (NOW, "3,15", SLOT),  # 11:30 IST: 03:00 is the latest of 03:00 and 15:00
+        (NOW + timedelta(hours=4), "3,15", SLOT + timedelta(hours=12)),  # 15:30 IST: 15:00
+        (NOW, "", None),
+    ],
+)
+def test_last_scheduled_slot(now: datetime, hours: str, slot: datetime | None) -> None:
+    settings = CRON.model_copy(update={"ingest_cron_hours": hours})
+    assert last_scheduled_slot(now, settings) == slot
 
 
 async def test_a_stale_pool_with_a_run_in_progress_enqueues_nothing(
@@ -88,7 +142,7 @@ async def test_a_stale_pool_with_a_run_in_progress_enqueues_nothing(
 ) -> None:
     await add_run(session, NOW - timedelta(hours=30), "succeeded")
     async with ingest_lock(redis, 60, "cli run"):
-        outcome = await enqueue_catchup_if_stale(pool, get_settings(), NOW)
+        outcome = await enqueue_catchup_if_stale(pool, CRON, NOW)
     assert "in progress (cli run:" in outcome
     assert await queued(pool) == []
 

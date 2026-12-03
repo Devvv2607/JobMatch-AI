@@ -113,7 +113,7 @@ Approved after #12 merged. One PR, started in a fresh session; stops for review.
 **Done on branch board-health (2026-12-03).** Cursor kept configured
 (docs/bench/cursor-board-check-2026-12-03.md): its careers page
 lists no open roles, and no Ashby/Greenhouse/Lever board exists under `cursor` or
-`anysphere`. The 3×404 rule expires its jobs. Gone-board rule and `--ats` built. The
+`anysphere`. The gone-board rule (HTTP 404 on 3 different days) expires its jobs. Gone-board rule and `--ats` built. The
 discovery run (200 candidates, 326.8 s, docs/bench/discovery-commoncrawl-workable-recruitee.json)
 accepted 6; review kept 2 (Workable `2070health`, `accurant`) and rejected 4 into
 `discovery_rejected.yaml`.
