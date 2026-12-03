@@ -5,6 +5,7 @@ import uuid
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -244,15 +245,18 @@ async def test_a_profile_whose_salary_currency_left_the_rate_table_still_loads(
     assert (await client.put("/api/v1/profile", json=fixed, headers=auth)).status_code == 200
 
 
-async def test_a_search_request_still_refuses_an_unknown_currency(
-    client: httpx.AsyncClient,
-) -> None:
-    auth = bearer(await register(client, "a@example.com"))
+def test_search_and_explanation_requests_still_refuse_an_unknown_currency() -> None:
+    """At the model level: the endpoints build the search engine (model files) before
+    FastAPI reports a body error, and CI's backend job has no models."""
+    import pydantic
+
+    from app.retrieval.schemas import ExplanationRequest, SearchRequest
+
     rule = {"kind": "min_salary", "amount": 5, "currency": "XYZ"}
-    response = await client.post(
-        "/api/v1/search", json={"query": "python", "rules": [rule]}, headers=auth
-    )
-    assert response.status_code == 422
+    with pytest.raises(pydantic.ValidationError, match="rate table"):
+        SearchRequest.model_validate({"query": "python", "rules": [rule]})
+    with pytest.raises(pydantic.ValidationError, match="rate table"):
+        ExplanationRequest.model_validate({"job_id": str(uuid.uuid4()), "rules": [rule]})
 
 
 async def test_normalized_echoes_the_profile_as_it_would_be_stored(
