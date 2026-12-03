@@ -7,6 +7,14 @@
 # in stale code (2026-11-27: cowork-import crashed on input_sha256). MSYS_NO_PATHCONV
 # keeps Git Bash on Windows from rewriting the container path.
 EVAL_RUN = MSYS_NO_PATHCONV=1 docker compose run --rm --no-deps -v ./backend/app:/app/app
+# Tests and checks run the working tree, not the copy baked into the api image: the code
+# and its test config are mounted. For tests, the host's hash of what is mounted
+# (backend/scripts/tree_hash.sh) is checked inside the container (tests/conftest.py),
+# which stops the run (exit 4) if they differ. These targets need a POSIX sh (Git Bash on
+# Windows), like the eval targets.
+CODE_MOUNTS = -v ./backend/app:/app/app -v ./backend/tests:/app/tests -v ./backend/alembic:/app/alembic -v ./backend/pyproject.toml:/app/pyproject.toml -v ./backend/alembic.ini:/app/alembic.ini
+TEST_RUN = MSYS_NO_PATHCONV=1 docker compose run --rm $(CODE_MOUNTS) -e JOBMATCH_TEST_TREE_HASH=$$(sh backend/scripts/tree_hash.sh) api
+CHECK_RUN = MSYS_NO_PATHCONV=1 docker compose run --rm --no-deps $(CODE_MOUNTS) -v ./backend/scripts:/app/scripts api
 
 up:        ## Build and start the whole stack
 	docker compose up -d --build
@@ -24,16 +32,16 @@ ps:        ## Service status
 	docker compose ps -a
 
 test:      ## Fast backend tests, 4 in parallel (skips @slow: real models, ingest runs)
-	docker compose run --rm api pytest -n 4 -m "not slow"
+	$(TEST_RUN) pytest -n 4 -m "not slow"
 
 test-all:  ## Every backend test, 4 in parallel, with coverage (what CI runs)
-	docker compose run --rm api pytest -n 4 --cov=app --cov-report=term-missing
+	$(TEST_RUN) pytest -n 4 --cov=app --cov-report=term-missing
 
 lint:      ## Ruff lint and format check
-	docker compose run --rm --no-deps api sh -c "ruff check . && ruff format --check ."
+	$(CHECK_RUN) sh -c "ruff check . && ruff format --check ."
 
 typecheck: ## Mypy, strict
-	docker compose run --rm --no-deps api mypy app tests scripts
+	$(CHECK_RUN) mypy app tests scripts
 
 migrate:   ## Apply database migrations
 	docker compose run --rm migrate

@@ -70,7 +70,25 @@ from alembic import command  # noqa: E402
 from app.core.db import SessionLocal, engine  # noqa: E402
 from app.core.redis import redis  # noqa: E402
 from app.main import app  # noqa: E402
-from tests.helpers import alembic_config  # noqa: E402
+from tests import tree_hash  # noqa: E402
+from tests.helpers import BACKEND_DIR, alembic_config  # noqa: E402
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """`make test` passes the host's hash of app/, tests/ and alembic/; stop when the
+    files here differ, i.e. the run would test other code than the working tree."""
+    expected = os.environ.get(tree_hash.ENV)
+    if expected is None or os.environ.get("PYTEST_XDIST_WORKER"):
+        return  # not started by `make test` (CI runs pytest on the checkout itself)
+    actual = tree_hash.tree_hash(BACKEND_DIR)
+    if actual != expected:
+        pytest.exit(
+            f"These tests would run against code that differs from the working tree: "
+            f"{tree_hash.ENV}={expected or '(empty: scripts/tree_hash.sh failed)'}, "
+            f"files here hash to {actual}. Run tests through `make test` / `make test-all` "
+            "(they mount backend/app, backend/tests and backend/alembic).",
+            returncode=4,
+        )
 
 
 @pytest.fixture(scope="session", autouse=True)
