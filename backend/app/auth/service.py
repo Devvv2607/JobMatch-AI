@@ -108,6 +108,9 @@ async def _revoke_family(session: AsyncSession, family_id: uuid.UUID) -> None:
 
 
 async def _issue(session: AsyncSession, user: User, family_id: uuid.UUID) -> IssuedSession:
+    """Every sign-in, registration and token refresh comes through here, so this is where
+    the account counts as active (the inactivity cleanup reads last_active_at)."""
+    user.last_active_at = datetime.now(UTC)
     token, token_hash = security.new_refresh_token()
     ttl = timedelta(seconds=get_settings().refresh_token_ttl_seconds)
     session.add(

@@ -130,7 +130,14 @@ async def test_search_needs_sign_in(client: httpx.AsyncClient, engine: SearchEng
 async def test_search_needs_a_query_or_profile_skills(
     client: httpx.AsyncClient, auth: dict[str, str], engine: SearchEngine
 ) -> None:
+    # No profile sent and none stored.
     response = await client.post("/api/v1/search", json={"limit": 5}, headers=auth)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "no_profile"
+    # A profile with nothing to search with.
+    response = await client.post(
+        "/api/v1/search", json={"profile": {"years_experience": 3}}, headers=auth
+    )
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "validation_error"
 
@@ -197,7 +204,7 @@ async def test_dealbreakers_filter_results_and_label_what_they_ruled_out(
         str(pool["python_us"]): [
             {
                 "kind": "work_eligibility",
-                "rule": "Open to candidates in IN",
+                "rule": "Open to candidates in India",
                 "outcome": "violates",
                 "reason": None,
             }
@@ -209,7 +216,7 @@ async def test_dealbreakers_filter_results_and_label_what_they_ruled_out(
     assert flagged["explanation"]["flags"] == [
         {
             "kind": "work_eligibility",
-            "rule": "Open to candidates in IN",
+            "rule": "Open to candidates in India",
             "reason": "The posting does not say where the job can be done from",
         }
     ]
@@ -525,3 +532,135 @@ async def test_a_posting_over_a_year_old_ranks_after_fresher_ones_and_is_marked(
         client, other, query="python backend fastapi", profile={"skills": ["python"]}, limit=5
     )
     assert body["results"][0]["job"]["id"] == str(pool["python"])
+
+
+STORED = {
+    "version": 2,
+    "profile": {"field": {"id": "backend"}, "skills": ["Python", "FastAPI"]},
+    "rules": [{"kind": "work_eligibility", "country": "IN", "strict": True}],
+    "updated_at": "2026-12-01T00:00:00Z",
+}
+
+
+async def test_search_without_a_profile_uses_the_stored_one_and_its_dealbreakers(
+    client: httpx.AsyncClient,
+    auth: dict[str, str],
+    engine: SearchEngine,
+    pool: dict[str, uuid.UUID],
+) -> None:
+    put = await client.put("/api/v1/profile", json=STORED, headers=auth)
+    assert put.status_code == 200, put.text
+
+    body = await post_search(client, auth, limit=5)
+    # The field is what search reads when there is no query.
+    assert body["query"] == "backend engineer"
+    returned = {r["job"]["id"] for r in body["results"]}
+    # The stored strict eligibility rule ruled out the US-only and the unknown job.
+    assert str(pool["python_us"]) not in returned
+    assert str(pool["python_unknown"]) not in returned
+    assert body["pool"]["ruled_out_by_rule"]["work_eligibility"] >= 2
+    assert body["ruled_out"], "the vector stage sees every job, so some are listed"
+    assert {b["rule"] for r in body["ruled_out"] for b in r["rules"]} == {
+        "Open to candidates in India"
+    }
+
+    # Rules sent with the request replace the stored ones; the stored profile stays.
+    body = await post_search(client, auth, limit=5, rules=[])
+    assert body["ruled_out"] == []
+    assert body["query"] == "backend engineer"
+
+
+async def test_a_search_with_the_stored_profile_leaves_nothing_of_it_in_redis(
+    client: httpx.AsyncClient,
+    auth: dict[str, str],
+    engine: SearchEngine,
+    settings_override: Callable[..., None],
+) -> None:
+    settings_override(search_cache_seconds=60)
+    stored = {
+        **STORED,
+        "profile": {
+            "field": {"id": "other", "other": "Quasarbyte tooling"},
+            "skills": ["Python", "FastAPI"],
+            "years_experience": 7,
+        },
+    }
+    assert (await client.put("/api/v1/profile", json=stored, headers=auth)).status_code == 200
+    before = {k async for k in redis.scan_iter(match="*")}
+
+    first = await post_search(client, auth, limit=5)
+    second = await post_search(client, auth, limit=5)
+    assert first["query"] == "Quasarbyte tooling"
+    assert (first["cached"], second["cached"]) == (False, False)
+
+    me = (await client.get("/api/v1/auth/me", headers=auth)).json()["id"]
+    assert [k async for k in redis.scan_iter(match=f"search:*{me}*")] == []
+    # Nothing new in Redis holds any of the profile's text.
+    for key in {k async for k in redis.scan_iter(match="*")} - before:
+        if await redis.type(key) not in (b"string", "string"):
+            continue
+        value = await redis.get(key)
+        text = value.decode() if isinstance(value, bytes) else str(value)
+        assert "Quasarbyte" not in text, key
+        assert "FastAPI" not in text, key
+
+    # A search with an explicit profile (the eval harness sends one) is still cached.
+    explicit = {"skills": ["Go"]}
+    await post_search(client, auth, profile=explicit, limit=3)
+    assert (await post_search(client, auth, profile=explicit, limit=3))["cached"] is True
+
+
+async def test_an_explicit_profile_wins_over_the_stored_one(
+    client: httpx.AsyncClient, auth: dict[str, str], engine: SearchEngine
+) -> None:
+    await client.put("/api/v1/profile", json=STORED, headers=auth)
+    body = await post_search(client, auth, profile={"skills": ["Go"]}, limit=3)
+    assert body["query"] == "Go"
+    assert body["ruled_out"] == []
+
+
+async def test_the_explanation_uses_the_stored_profile(
+    client: httpx.AsyncClient,
+    auth: dict[str, str],
+    engine: SearchEngine,
+    pool: dict[str, uuid.UUID],
+) -> None:
+    await client.put("/api/v1/profile", json=STORED, headers=auth)
+    use_llm(sentence("Your Python matches."))
+    response = await client.post(
+        "/api/v1/search/explanation", json={"job_id": str(pool["python"])}, headers=auth
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["explanation"]["skills"]["matched"] == ["Python", "FastAPI"]
+
+
+async def test_results_carry_the_card_fields(
+    client: httpx.AsyncClient,
+    auth: dict[str, str],
+    engine: SearchEngine,
+    pool: dict[str, uuid.UUID],
+) -> None:
+    body = await post_search(client, auth, query="python backend fastapi", limit=1)
+    job = body["results"][0]["job"]
+    assert job["id"] == str(pool["python"])
+    assert job["description"].startswith("Build Python APIs")
+    assert job["description_truncated"] is False
+    assert job["description_quality"] == "full"
+    assert job["poster_type"] == "employer"
+    assert job["engagement_type"] == "full_time"
+    assert job["source_count"] == 1
+    assert job["salary_refusal"] is None
+    assert {"eligibility_scope", "work_countries"} <= set(job)
+
+
+async def test_a_field_choice_needs_text_for_other(
+    client: httpx.AsyncClient, auth: dict[str, str], engine: SearchEngine
+) -> None:
+    response = await client.post(
+        "/api/v1/search", json={"profile": {"field": {"id": "other"}}}, headers=auth
+    )
+    assert response.status_code == 422
+    body = await post_search(
+        client, auth, profile={"field": {"id": "other", "other": "  Pastry   chef "}}, limit=1
+    )
+    assert body["query"] == "Pastry chef"

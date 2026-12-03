@@ -15,6 +15,7 @@ import {
   summaryItems,
   type ResumeFile,
 } from "@/components/profile/fields";
+import { SaveFailed } from "@/components/profile/save-failed";
 import { SiteHeader } from "@/components/site-header";
 import {
   SECTION_FIELDS,
@@ -26,7 +27,7 @@ import {
   type ProfileDraft,
   type Section,
 } from "@/lib/profile/model";
-import { useStoredProfile, writeProfile, type ProfileState } from "@/lib/profile/store";
+import { saveProfile, useStoredProfile, type ProfileState, type SaveResult } from "@/lib/profile/store";
 
 type Step = { title: string; intro: string; sections: Section[] };
 
@@ -79,7 +80,8 @@ export function OnboardingFlow({ state }: { state: ProfileState }) {
   const [errors, setErrors] = useState<Errors>({});
   // Bumped on each Finish that finds errors: shows the summary and moves focus to it.
   const [summaryAttempt, setSummaryAttempt] = useState(0);
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [saveFailed, setSaveFailed] = useState<SaveResult | null>(null);
+  const [saving, setSaving] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
   const pendingFocus = useRef<string | null>(null);
@@ -128,14 +130,17 @@ export function OnboardingFlow({ state }: { state: ProfileState }) {
     }
   }
 
-  function finish() {
+  async function finish() {
     // Skipped steps aren't asked for anything, but what was typed in them must still be valid.
     for (let i = 0; i < STEPS.length; i++) {
       const problems = stepErrors(i, draft, false);
       if (firstError(problems)) return failFinish(i, problems);
     }
-    if (!writeProfile(storedFromDraft(draft))) {
-      setSaveFailed(true);
+    setSaving(true);
+    const result = await saveProfile(storedFromDraft(draft));
+    setSaving(false);
+    if (!result.ok) {
+      setSaveFailed(result);
       return;
     }
     router.push("/matches");
@@ -152,18 +157,18 @@ export function OnboardingFlow({ state }: { state: ProfileState }) {
       focusField(fieldId(name));
       return;
     }
-    if (last) finish();
+    if (last) void finish();
     else go(step + 1);
   }
 
   function skip() {
-    if (last) finish();
+    if (last) void finish();
     else go(step + 1);
   }
 
   return (
     <div className="min-h-dvh">
-      <SiteHeader skipLabel="Skip to the form" nav={false} />
+      <SiteHeader skipLabel="Skip to the form" />
       <main id="main" className="mx-auto w-full max-w-2xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14">
         <p className="text-sm text-muted">Set up your profile</p>
         <nav aria-label="Progress" className="mt-3">
@@ -204,15 +209,7 @@ export function OnboardingFlow({ state }: { state: ProfileState }) {
             attempt={summaryAttempt}
           />
         )}
-        {saveFailed && (
-          <div role="alert" className="mt-6 rounded-md border border-danger/40 bg-danger-bg px-4 py-3 text-sm">
-            <p className="font-medium">Your browser didn’t let us save your profile.</p>
-            <p className="mt-1">
-              It may be in private mode or out of space. Your answers are still here; try again, or allow this site to
-              store data.
-            </p>
-          </div>
-        )}
+        {saveFailed && !saveFailed.ok && <SaveFailed error={saveFailed.error} className="mt-6" />}
 
         <form noValidate onSubmit={next} className="mt-8">
           {step === 0 && <ResumeField file={resume} onChange={setResume} />}
@@ -245,7 +242,9 @@ export function OnboardingFlow({ state }: { state: ProfileState }) {
             >
               {last ? "Skip and finish" : "Skip this step"}
             </button>
-            <Button type="submit">{last ? "Finish" : "Next"}</Button>
+            <Button type="submit" disabled={saving}>
+              {last ? (saving ? "Saving…" : "Finish") : "Next"}
+            </Button>
           </div>
         </form>
       </main>

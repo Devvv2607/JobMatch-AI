@@ -21,7 +21,8 @@ import yaml
 from app.ingest import salary_text
 from app.ingest.types import RawSalary
 
-_DATA = Path(__file__).parent / "data" / "fx_rates.yaml"
+FX_FILE = Path(__file__).parent / "data" / "fx_rates.yaml"
+_DATA = FX_FILE
 _PER_YEAR = {"year": 1, "month": 12, "week": 52, "day": 260, "hour": 2080}
 
 

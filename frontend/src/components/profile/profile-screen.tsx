@@ -6,11 +6,16 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/button";
 import { ConfirmDialog, ErrorSummary, focusField } from "@/components/form/controls";
+import { SaveFailed } from "@/components/profile/save-failed";
 import { SiteHeader } from "@/components/site-header";
+import { useAuthOptional } from "@/lib/auth";
 import { country, label } from "@/lib/format";
-import { toUsdPerYear, usdHint } from "@/lib/fx";
+import { useFxRates } from "@/lib/fx";
 import {
   BACKER_LABELS,
+  FIELD_LABELS,
+  LAKH,
+  RETIRED_CURRENCY,
   RULE_KINDS,
   RULE_TITLES,
   SECTION_FIELDS,
@@ -19,13 +24,21 @@ import {
   industryLabel,
   storedFromDraft,
   validateSection,
+  type DraftKind,
   type Errors,
   type ProfileDraft,
   type Section,
   type StoredProfile,
 } from "@/lib/profile/model";
-import { clearMyData, useStoredProfile, writeProfile } from "@/lib/profile/store";
-import type { DealbreakerRule, RuleKind } from "@/lib/types";
+import {
+  clearMyData,
+  deleteAccount,
+  saveProfile,
+  useStoredProfile,
+  type DeletionReport,
+  type SaveResult,
+} from "@/lib/profile/store";
+import type { DealbreakerRule } from "@/lib/types";
 
 import {
   DealbreakerFields,
@@ -55,15 +68,44 @@ const REQUIRED: Record<Section, boolean> = { skills: true, level: false, where: 
 /** `editRule`: open the dealbreakers with this rule focused (the ruled-out list's link). */
 export function Profile({ editRule }: { editRule?: string } = {}) {
   const state = useStoredProfile();
-  const [cleared, setCleared] = useState(false);
-  const [confirmClear, setConfirmClear] = useState(false);
-  const [clearFailed, setClearFailed] = useState(false);
+  const auth = useAuthOptional();
+  const router = useRouter();
+  const signedIn = auth?.state.status === "signed-in";
+  const [cleared, setCleared] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<"clear" | "delete-account" | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  function onClear() {
-    setConfirmClear(false);
-    const ok = clearMyData();
-    setClearFailed(!ok);
-    setCleared(ok);
+  async function onClear() {
+    setConfirm(null);
+    setBusy(true);
+    const result = await clearMyData();
+    setBusy(false);
+    if (!result.ok) {
+      setCleared(null);
+      setFailure(
+        result.where === "browser"
+          ? "Your browser didn’t let us clear everything. Try again, or clear this site’s data in the browser settings."
+          : `We couldn’t delete your data. ${result.error?.message ?? ""} Nothing was deleted; try again.`,
+      );
+      return;
+    }
+    setFailure(null);
+    setCleared(result.where === "browser" ? "Your data was cleared from this browser." : removedText(result.report));
+  }
+
+  async function onDeleteAccount() {
+    setConfirm(null);
+    setBusy(true);
+    const result = await deleteAccount();
+    setBusy(false);
+    if (!result.ok) {
+      setFailure(`We couldn’t delete your account. ${result.error.message} Nothing was deleted; try again.`);
+      return;
+    }
+    // The server has already ended every session; this clears the page's copy.
+    await auth?.logout();
+    router.replace("/login?deleted=1");
   }
 
   return (
@@ -71,7 +113,11 @@ export function Profile({ editRule }: { editRule?: string } = {}) {
       <SiteHeader current="profile" skipLabel="Skip to your profile" />
       <main id="main" className="mx-auto w-full max-w-3xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14">
         <h1 className="font-serif text-4xl leading-tight font-medium tracking-tight sm:text-5xl">Your profile</h1>
-        <p className="mt-3 max-w-prose text-muted">Your profile stays in this browser until accounts arrive.</p>
+        <p className="mt-3 max-w-prose text-muted">
+          {signedIn
+            ? "Saved to your account, so it’s there wherever you sign in."
+            : "Kept in this browser. Sign in to keep it in your account instead."}
+        </p>
 
         <div className="mt-8">
           {state === null && (
@@ -89,36 +135,80 @@ export function Profile({ editRule }: { editRule?: string } = {}) {
             <h2 id="your-data" className="font-serif text-2xl font-medium">
               Your data
             </h2>
-            <p className="mt-2 max-w-prose text-[0.9375rem] leading-relaxed text-muted">
-              Your profile and the jobs you saved or hid are kept in this browser only. Clearing removes them from
-              here; nothing is stored anywhere else.
-            </p>
-            {clearFailed && (
-              <p role="alert" className="mt-3 text-sm text-danger">
-                Your browser didn’t let us clear everything. Try again, or clear this site’s data in the browser
-                settings.
+            {signedIn ? (
+              <div className="mt-2 max-w-prose space-y-2 text-[0.9375rem] leading-relaxed text-muted">
+                <p>
+                  Your profile, dealbreakers and the jobs you saved or hid are stored in your account, encrypted. “Delete
+                  my data” removes all of it and keeps your sign-in. “Delete my account” removes the account too.
+                </p>
+                <p>
+                  Accounts with no sign-in for 12 months are deleted, with everything in them. We don’t send email, so
+                  there is no warning first.
+                </p>
+              </div>
+            ) : (
+              <p className="mt-2 max-w-prose text-[0.9375rem] leading-relaxed text-muted">
+                Your profile and the jobs you saved or hid are kept in this browser only. Clearing removes them from
+                here; nothing is stored anywhere else.
               </p>
             )}
-            <button
-              type="button"
-              onClick={() => setConfirmClear(true)}
-              className="mt-4 inline-flex h-11 items-center rounded-md border border-danger/60 bg-surface px-4 text-sm font-medium text-danger hover:border-danger"
-            >
-              Clear my data
-            </button>
+            {failure && (
+              <p role="alert" className="mt-3 text-sm text-danger">
+                {failure}
+              </p>
+            )}
+            <div className="mt-4 flex flex-wrap gap-3">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirm("clear")}
+                className="inline-flex h-11 items-center rounded-md border border-danger/60 bg-surface px-4 text-sm font-medium text-danger hover:border-danger disabled:opacity-60"
+              >
+                {signedIn ? "Delete my data" : "Clear my data"}
+              </button>
+              {signedIn && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setConfirm("delete-account")}
+                  className="inline-flex h-11 items-center rounded-md border border-danger/60 bg-surface px-4 text-sm font-medium text-danger hover:border-danger disabled:opacity-60"
+                >
+                  Delete my account
+                </button>
+              )}
+            </div>
           </section>
         )}
 
-        {confirmClear && (
+        {confirm === "clear" && (
           <ConfirmDialog
-            title="Clear your data?"
-            confirmLabel="Clear my data"
+            title={signedIn ? "Delete your data?" : "Clear your data?"}
+            confirmLabel={signedIn ? "Delete my data" : "Clear my data"}
             cancelLabel="Keep my data"
             tone="danger"
-            onConfirm={onClear}
-            onCancel={() => setConfirmClear(false)}
+            onConfirm={() => void onClear()}
+            onCancel={() => setConfirm(null)}
           >
-            <p>This removes your profile and your saved and hidden jobs from this browser. It can’t be undone.</p>
+            <p>
+              {signedIn
+                ? "This deletes your profile, dealbreakers and saved and hidden jobs from your account and this browser. You stay signed in. It can’t be undone."
+                : "This removes your profile and your saved and hidden jobs from this browser. It can’t be undone."}
+            </p>
+          </ConfirmDialog>
+        )}
+        {confirm === "delete-account" && auth?.state.status === "signed-in" && (
+          <ConfirmDialog
+            title="Delete your account?"
+            confirmLabel="Delete my account for good"
+            cancelLabel="Keep my account"
+            tone="danger"
+            onConfirm={() => void onDeleteAccount()}
+            onCancel={() => setConfirm(null)}
+          >
+            <p>
+              This deletes the account for {auth.state.user.email} and everything stored in it: your profile,
+              dealbreakers and saved and hidden jobs. You’ll be signed out everywhere. It can’t be undone.
+            </p>
           </ConfirmDialog>
         )}
       </main>
@@ -126,12 +216,24 @@ export function Profile({ editRule }: { editRule?: string } = {}) {
   );
 }
 
-function EmptyProfile({ cleared }: { cleared: boolean }) {
+/** "Deleted your profile, 3 saved or hidden jobs and 2 cached searches." */
+export function removedText(report: DeletionReport): string {
+  const parts: string[] = [];
+  if (report.profile) parts.push("your profile and dealbreakers");
+  if (report.feedback) parts.push(`${report.feedback} saved or hidden ${report.feedback === 1 ? "job" : "jobs"}`);
+  const other = report.tasks + report.other_rows + report.cached_items;
+  if (other) parts.push(`${other} cached ${other === 1 ? "item" : "items"}`);
+  if (parts.length === 0) return "There was nothing stored to delete. You’re still signed in.";
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+  return `Deleted ${list}. You’re still signed in.`;
+}
+
+function EmptyProfile({ cleared }: { cleared: string | null }) {
   return (
     <section className="border-y border-rule py-10">
       {cleared && (
         <p role="status" className="mb-4 text-sm font-medium text-accent">
-          Your data was cleared from this browser.
+          {cleared}
         </p>
       )}
       <h2 className="font-serif text-2xl font-medium">No profile yet</h2>
@@ -148,14 +250,16 @@ function EmptyProfile({ cleared }: { cleared: boolean }) {
   );
 }
 
-function UnreadableProfile({ reason }: { reason: "unreadable" | "damaged" }) {
+function UnreadableProfile({ reason }: { reason: "unreadable" | "damaged" | "server" }) {
   return (
     <section role="alert" className="rounded-md border border-danger/40 bg-danger-bg px-5 py-6">
       <h2 className="font-serif text-2xl font-medium">We couldn’t read your saved profile</h2>
       <p className="mt-2 max-w-prose text-[0.9375rem]">
         {reason === "unreadable"
           ? "Your browser is blocking storage for this site. Allow it, then reload this page."
-          : "The copy in this browser is damaged. Set your profile up again, or clear your data below to start clean."}
+          : reason === "server"
+            ? "Your account’s profile didn’t load. Check your connection and reload this page."
+            : "The copy in this browser is damaged. Set your profile up again, or clear your data below to start clean."}
       </p>
       {reason === "damaged" && (
         <Link
@@ -186,12 +290,13 @@ function sectionSlice(section: Section, draft: ProfileDraft): unknown {
 
 type Pending = { kind: "section"; section: Section } | { kind: "link"; href: string };
 
-function toRuleKind(value: string | undefined): RuleKind | undefined {
-  return (RULE_KINDS as readonly string[]).includes(value ?? "") ? (value as RuleKind) : undefined;
+function toRuleKind(value: string | undefined): DraftKind | undefined {
+  if (value === "min_salary_usd") return "min_salary"; // a ruled-out link from an older rule
+  return (RULE_KINDS as readonly string[]).includes(value ?? "") ? (value as DraftKind) : undefined;
 }
 
 /** Where focus goes for one dealbreaker: its value control, or its switch if it is off or has none. */
-function ruleFocusId(kind: RuleKind, draft: ProfileDraft): string {
+function ruleFocusId(kind: DraftKind, draft: ProfileDraft): string {
   const hasValue = kind !== "exclude_staffing_agencies" && kind !== "exclude_freelance_gigs";
   return draft.rules[kind].on && hasValue ? fieldId(kind) : fieldId(`${kind}-on`);
 }
@@ -203,7 +308,7 @@ function summaryOrder(section: Section, baseline: ProfileDraft): readonly string
   return [...shown, ...more];
 }
 
-function ProfileSections({ stored, editRule }: { stored: StoredProfile; editRule?: RuleKind }) {
+function ProfileSections({ stored, editRule }: { stored: StoredProfile; editRule?: DraftKind }) {
   const router = useRouter();
   // Opened from a ruled-out job's "Edit this dealbreaker": start with that rule in edit mode.
   const [editing, setEditing] = useState<Section | null>(editRule ? "dealbreakers" : null);
@@ -212,9 +317,10 @@ function ProfileSections({ stored, editRule }: { stored: StoredProfile; editRule
   const [summaryAttempt, setSummaryAttempt] = useState(0);
   // The ruled-out list's "Edit this dealbreaker" link, used once: after Save or Cancel the
   // URL loses ?edit, so a reload or Back doesn't reopen the editor.
-  const [deepLink, setDeepLink] = useState<RuleKind | undefined>(editRule);
+  const [deepLink, setDeepLink] = useState<DraftKind | undefined>(editRule);
   const [saved, setSaved] = useState<Section | null>(null);
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [saveFailed, setSaveFailed] = useState<SaveResult | null>(null);
+  const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [resume, setResume] = useState<ResumeFile | null>(null);
   const focusAfter = useRef<string | null>(editRule ? ruleFocusId(editRule, draftFromStored(stored)) : null);
@@ -258,7 +364,7 @@ function ProfileSections({ stored, editRule }: { stored: StoredProfile; editRule
     setErrors({});
     setSummaryAttempt(0);
     setSaved(null);
-    setSaveFailed(false);
+    setSaveFailed(null);
     setEditing(section);
     focusAfter.current = fieldId(SECTION_FIELDS[section][0]!);
   }
@@ -288,7 +394,7 @@ function ProfileSections({ stored, editRule }: { stored: StoredProfile; editRule
     }
   }
 
-  function save(event: React.FormEvent, section: Section) {
+  async function save(event: React.FormEvent, section: Section) {
     event.preventDefault();
     const problems = validateSection(section, draft, REQUIRED[section]);
     const first = SECTION_FIELDS[section].find((name) => problems[name]);
@@ -301,11 +407,15 @@ function ProfileSections({ stored, editRule }: { stored: StoredProfile; editRule
     // Only this section changes; the rest stays as stored.
     const merged: ProfileDraft = { ...baseline };
     if (section === "skills") merged.skills = draft.skills;
-    if (section === "level") Object.assign(merged, { levels: draft.levels, years: draft.years, field: draft.field });
+    if (section === "level")
+      Object.assign(merged, { levels: draft.levels, years: draft.years, field: draft.field, fieldOther: draft.fieldOther });
     if (section === "where") Object.assign(merged, { countries: draft.countries, workplace: draft.workplace });
     if (section === "dealbreakers") merged.rules = draft.rules;
-    if (!writeProfile(storedFromDraft(merged))) {
-      setSaveFailed(true);
+    setSaving(true);
+    const result = await saveProfile(storedFromDraft(merged));
+    setSaving(false);
+    if (!result.ok) {
+      setSaveFailed(result);
       return;
     }
     setSaved(section);
@@ -363,7 +473,7 @@ function ProfileSections({ stored, editRule }: { stored: StoredProfile; editRule
             )}
 
             {isEditing ? (
-              <form noValidate onSubmit={(e) => save(e, id)} aria-label={`Edit ${title.toLowerCase()}`} className="mt-4">
+              <form noValidate onSubmit={(e) => void save(e, id)} aria-label={`Edit ${title.toLowerCase()}`} className="mt-4">
                 {summaryAttempt > 0 && (
                   <ErrorSummary
                     className="mb-6"
@@ -379,19 +489,14 @@ function ProfileSections({ stored, editRule }: { stored: StoredProfile; editRule
                   variant="profile"
                   reveal={id === "dealbreakers" ? deepLink : undefined}
                 />
-                {saveFailed && (
-                  <p role="alert" className="mt-4 text-sm text-danger">
-                    Your browser didn’t let us save. It may be in private mode or out of space. Your changes are still
-                    here.
-                  </p>
-                )}
+                {saveFailed && !saveFailed.ok && <SaveFailed error={saveFailed.error} className="mt-4" />}
                 {/* Under 640 px the bar sticks to the bottom while the section is edited. */}
                 <div
                   data-testid="edit-actions"
                   className="sticky bottom-0 z-10 -mx-4 mt-6 flex gap-3 border-t border-rule bg-paper px-4 py-3 sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0"
                 >
-                  <Button type="submit" className="flex-1 sm:flex-none">
-                    Save
+                  <Button type="submit" disabled={saving} className="flex-1 sm:flex-none">
+                    {saving ? "Saving…" : "Save"}
                   </Button>
                   <Button type="button" variant="quiet" onClick={() => close(id)} className="flex-1 sm:flex-none">
                     Cancel
@@ -441,7 +546,7 @@ function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
 
 const list = (values: string[]) => values.join(", ");
 
-export function ruleSummary(rule: DealbreakerRule, stored?: StoredProfile): string {
+export function ruleSummary(rule: DealbreakerRule): string {
   switch (rule.kind) {
     case "work_eligibility":
       return country(rule.country);
@@ -452,11 +557,14 @@ export function ruleSummary(rule: DealbreakerRule, stored?: StoredProfile): stri
       return "On";
     case "workplace":
       return list(rule.allowed.map(label));
-    case "min_salary_usd": {
-      const typed = stored?.min_salary_input;
-      if (typed?.currency === "INR" && toUsdPerYear(typed.amount, "INR") === rule.amount)
-        return `At least ₹${typed.amount} LPA (${usdHint(rule.amount)})`;
+    case "min_salary_usd":
       return `At least $${rule.amount.toLocaleString("en-US")} a year`;
+    case "min_salary": {
+      const interval = rule.interval ?? "year";
+      if (rule.currency === "INR" && interval === "year")
+        return `At least ₹${Math.round((rule.amount / LAKH) * 100) / 100} LPA`;
+      if (rule.currency === "USD") return `At least $${rule.amount.toLocaleString("en-US")} a ${interval}`;
+      return `At least ${rule.currency} ${rule.amount.toLocaleString("en-US")} a ${interval}`;
     }
     case "seniority":
       return list(rule.allowed.map(label));
@@ -474,7 +582,9 @@ export function ruleSummary(rule: DealbreakerRule, stored?: StoredProfile): stri
 }
 
 function Summary({ section, stored }: { section: Section; stored: StoredProfile }) {
-  const { profile, rules, query } = stored;
+  const rates = useFxRates();
+  const { profile, rules } = stored;
+  const field = profile.field;
   const prefs = profile.preferences ?? {};
   switch (section) {
     case "skills":
@@ -502,7 +612,10 @@ function Summary({ section, stored }: { section: Section; stored: StoredProfile 
                 `${profile.years_experience} ${profile.years_experience === 1 ? "year" : "years"}`
               ),
             ],
-            ["Field", query ?? <Nothing>Not set</Nothing>],
+            [
+              "Field",
+              field ? (field.id === "other" ? field.other : FIELD_LABELS[field.id]) : <Nothing>Not set</Nothing>,
+            ],
           ]}
         />
       );
@@ -521,8 +634,13 @@ function Summary({ section, stored }: { section: Section; stored: StoredProfile 
           rows={rules.map((rule) => [
             RULE_TITLES[rule.kind],
             <>
-              {ruleSummary(rule, stored)}
+              {ruleSummary(rule)}
               {rule.strict && <span className="ml-2 rounded-sm border border-rule px-1.5 py-0.5 text-xs">Strict</span>}
+              {rule.kind === "min_salary" && rates && !(rule.currency in rates.usd_per_unit) && (
+                <span className="mt-1 block text-sm text-danger">
+                  {RETIRED_CURRENCY} Until then, this dealbreaker isn’t applied.
+                </span>
+              )}
             </>,
           ])}
         />

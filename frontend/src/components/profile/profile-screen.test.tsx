@@ -4,7 +4,11 @@ import { describe, expect, it } from "vitest";
 
 import { FEEDBACK_KEY } from "@/lib/feedback";
 import type { StoredProfile } from "@/lib/profile/model";
-import { PROFILE_KEY, readProfile, writeProfile } from "@/lib/profile/store";
+import {
+  PROFILE_KEY,
+  readBrowserProfile as readProfile,
+  writeBrowserProfile as writeProfile,
+} from "@/lib/profile/store";
 import { expectNoAxeViolations } from "@/test/axe";
 import { expectFitsNarrowScreen } from "@/test/narrow";
 import { router } from "@/test/router";
@@ -12,8 +16,9 @@ import { router } from "@/test/router";
 import { Profile } from "./profile-screen";
 
 const SAVED: StoredProfile = {
-  version: 1,
+  version: 2,
   profile: {
+    field: { id: "data", other: null },
     skills: ["Python", "SQL", "Airflow"],
     years_experience: 3,
     preferences: { workplace: ["remote"], countries: ["IN"], seniority: ["junior", "mid"] },
@@ -22,7 +27,6 @@ const SAVED: StoredProfile = {
     { kind: "work_eligibility", country: "IN", strict: true },
     { kind: "posted_within_days", days: 30, strict: false },
   ],
-  query: "Data engineering",
   updated_at: "2026-11-27T09:30:00.000Z",
 };
 
@@ -52,7 +56,8 @@ async function openMore(user: ReturnType<typeof userEvent.setup>) {
 describe("Profile page", () => {
   it("shows the saved profile by section, with the storage note", () => {
     setup();
-    expect(screen.getByText("Your profile stays in this browser until accounts arrive.")).toBeInTheDocument();
+    expect(screen.getByText("Kept in this browser. Sign in to keep it in your account instead.")).toBeInTheDocument();
+    expect(within(section("Level and experience")).getByText("Data (engineering, science, analytics)")).toBeInTheDocument();
     expect(within(section("Skills")).getByRole("list", { name: "Your skills" })).toHaveTextContent("PythonSQLAirflow");
     expect(within(section("Level and experience")).getByText("Junior, Mid-level")).toBeInTheDocument();
     expect(within(section("Where and how you work")).getByText("India")).toBeInTheDocument();
@@ -75,7 +80,7 @@ describe("Profile page", () => {
     expect(screen.getByRole("button", { name: "Edit skills" })).toHaveFocus();
     expect(stored().profile.skills).toEqual(["Python", "Airflow", "PostgreSQL"]);
     expect(stored().rules).toEqual(SAVED.rules);
-    expect(stored().query).toBe("Data engineering");
+    expect(stored().profile.field).toEqual({ id: "data", other: null });
   });
 
   it("edits a dealbreaker's strict flag", async () => {
@@ -196,7 +201,7 @@ describe("Profile page", () => {
   it("guards unsaved changes when leaving by a link or opening another section", async () => {
     const { user } = setup();
     await user.click(screen.getByRole("button", { name: "Edit level and experience" }));
-    await user.type(screen.getByRole("textbox", { name: "Field" }), " and analytics");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Field" }), "backend");
 
     // A link: the dialog asks first; "Keep editing" stays put.
     await user.click(screen.getByRole("link", { name: "Matches" }));
@@ -206,14 +211,14 @@ describe("Profile page", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(router.push).not.toHaveBeenCalled();
-    expect(screen.getByRole("textbox", { name: "Field" })).toHaveValue("Data engineering and analytics");
+    expect(screen.getByRole("combobox", { name: "Field" })).toHaveValue("backend");
 
     // Another section: discard, then that section opens.
     await user.click(screen.getByRole("button", { name: "Edit skills" }));
     dialog = screen.getByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "Discard changes" }));
     expect(screen.getByRole("combobox", { name: "Your skills" })).toBeInTheDocument();
-    expect(stored().query).toBe("Data engineering");
+    expect(stored().profile.field).toEqual({ id: "data", other: null });
 
     // Leaving with the warning accepted goes where the link pointed.
     await user.type(screen.getByRole("combobox", { name: "Your skills" }), "dbt{Enter}");

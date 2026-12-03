@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, String
+from sqlalchemy import DateTime, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -14,6 +14,11 @@ class User(Base, UuidPk, CreatedAt):
     # Stored lower-cased; uniqueness is therefore case-insensitive.
     email: Mapped[str] = mapped_column(String(320), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
+    # The last successful sign-in or token refresh. Accounts inactive for
+    # INACTIVE_ACCOUNT_DAYS (365) are deleted by a daily cron (app/privacy/deletion.py).
+    last_active_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
 
 
 class RefreshToken(Base, UuidPk, CreatedAt, UserOwned):

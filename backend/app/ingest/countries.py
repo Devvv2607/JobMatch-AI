@@ -48,3 +48,24 @@ def country_code(name: str) -> str | None:
     if key.upper() in g.codes:
         return key.upper()
     return g.countries.get(key)
+
+
+_SMALL_WORDS = frozenset({"and", "of", "the"})
+
+
+@cache
+def _country_names() -> dict[str, str]:
+    raw = yaml.safe_load(_DATA.read_text(encoding="utf-8"))
+    return {
+        code: " ".join(
+            w if i and w in _SMALL_WORDS else w.capitalize()
+            for i, w in enumerate(aliases[0].split())
+        )
+        for code, aliases in raw["countries"].items()
+    }
+
+
+def country_name(code: str) -> str:
+    """The country's name for people ("India", "Trinidad and Tobago"), from the first
+    alias in locations.yaml; the code itself when the gazetteer has no such country."""
+    return _country_names().get(code.upper(), code)

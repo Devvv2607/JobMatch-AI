@@ -176,9 +176,9 @@ export function preferenceText(pref: PreferenceMatch): string {
   return `${name}: the posting doesn't say (you prefer ${wanted})`;
 }
 
+/** The rule text comes from the backend in words ("Employment: full-time or contract"). */
 export function breachText(breach: RuleBreach): { lead: string; detail: string | null } {
-  // The backend's rule text uses enum values ("full_time"); show them as words.
-  const rule = breach.rule.replace(/\b([a-z]+)_([a-z]+)\b/g, "$1-$2");
+  const { rule } = breach;
   if (breach.outcome === "violates") return { lead: `Breaks “${rule}”`, detail: null };
   return { lead: `Couldn't check “${rule}”`, detail: breach.reason };
 }

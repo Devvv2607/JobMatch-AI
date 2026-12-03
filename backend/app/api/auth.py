@@ -57,7 +57,7 @@ def _set_refresh_cookie(response: Response, token: str) -> None:
     )
 
 
-def _clear_refresh_cookie(response: Response) -> None:
+def clear_refresh_cookie(response: Response) -> None:
     settings = get_settings()
     response.delete_cookie(
         REFRESH_COOKIE,
@@ -162,7 +162,7 @@ async def logout(
     """End this session: revokes every refresh token descended from its login."""
     if jm_refresh is not None:
         await service.logout(session, jm_refresh)
-    _clear_refresh_cookie(response)
+    clear_refresh_cookie(response)
 
 
 @router.get("/me", responses={401: {"model": ErrorEnvelope}})

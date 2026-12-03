@@ -1,28 +1,70 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import { api } from "./api";
+import type { components } from "./api-types";
+
 /**
- * The one exchange rate the browser uses: Indian rupees per US dollar, to turn a minimum
- * salary entered in lakhs a year (LPA) into the US dollars a year the API's
- * `min_salary_usd` rule takes.
- *
- * It is the rate the backend uses to convert posting salaries
- * (backend/app/ingest/data/fx_rates.yaml: ECB reference rates, INR 103.4520 and
- * USD 1.1014 per EUR, published 2026-11-16), so a minimum and a posting are converted
- * the same way. A test fails if the backend table changes and this does not.
- *
- * Fixed on purpose, like the backend table: filters must be reproducible. In 5c the
- * backend takes the currency itself and the rate becomes configurable there.
+ * Exchange rates come from the backend (GET /api/v1/fx): the dated table it converts
+ * every salary with, posting salaries and the `min_salary` dealbreaker alike. The browser
+ * keeps no rate of its own; it only uses one for the "≈ $8,517/yr" hint.
  */
-export const INR_PER_USD = { rate: 93.93, asOf: "2026-11-16", source: "ECB reference rates via fx_rates.yaml" } as const;
+export type FxRates = components["schemas"]["FxRates"];
 
-export const LAKH = 100_000;
+let request: Promise<FxRates | null> | null = null;
+let loaded: FxRates | null = null;
 
-export type SalaryCurrency = "INR" | "USD";
+export function loadFxRates(): Promise<FxRates | null> {
+  request ??= api
+    .GET("/api/v1/fx")
+    .then(({ data }) => data ?? null)
+    .catch(() => null)
+    .then((rates) => {
+      if (!rates) request = null; // try again next time
+      else loaded = rates;
+      return rates;
+    });
+  return request;
+}
 
-/** Whole US dollars a year for an amount in LPA (INR) or US dollars a year (USD). */
-export function toUsdPerYear(amount: number, currency: SalaryCurrency): number {
-  return currency === "USD" ? Math.round(amount) : Math.round((amount * LAKH) / INR_PER_USD.rate);
+/**
+ * Whether the backend's rate table has this currency: null until the table has loaded
+ * (then nothing is claimed either way).
+ */
+export function knownCurrency(code: string): boolean | null {
+  return loaded ? code in loaded.usd_per_unit : null;
+}
+
+/** For tests: forget the loaded table. */
+export function resetFxRates() {
+  request = null;
+  loaded = null;
+}
+
+/** The rate table, or null until it has loaded (or if the API can't be reached). */
+export function useFxRates(): FxRates | null {
+  const [rates, setRates] = useState<FxRates | null>(null);
+  useEffect(() => {
+    let live = true;
+    void loadFxRates().then((r) => {
+      if (live) setRates(r);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return rates;
 }
 
 /** "≈ $8,517/yr" */
 export function usdHint(usd: number): string {
   return `≈ $${usd.toLocaleString("en-US")}/yr`;
+}
+
+const RATE_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+/** "16 Nov 2026" */
+export function rateDate(rates: FxRates): string {
+  return RATE_DATE.format(new Date(`${rates.as_of}T00:00:00Z`));
 }

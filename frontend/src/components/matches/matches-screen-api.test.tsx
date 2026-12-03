@@ -1,15 +1,30 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { buildFixtures } from "@/lib/data/fixtures";
 import { ApiError } from "@/lib/api";
 import type { MatchesRequest, MatchesSource } from "@/lib/data/source";
+import { setMode } from "@/lib/account/mode";
+import { ApiSource } from "@/lib/data/source";
 import type { StoredProfile } from "@/lib/profile/model";
-import { writeProfile } from "@/lib/profile/store";
+import { loadAccountProfile } from "@/lib/profile/store";
+import { calls as apiCalls, fakeApi, json } from "@/test/api";
 
 import { MatchesScreen } from "./matches-screen";
 
-vi.mock("@/lib/auth", () => ({ useAuth: () => ({ state: { status: "signed-in", accessToken: "t" } }) }));
+vi.mock("@/lib/auth", () => {
+  const value = { state: { status: "signed-in", accessToken: "t" } };
+  return { useAuth: () => value, useAuthOptional: () => null };
+});
+
+/** Signed in as user u1, whose account holds `profile` (or nothing). */
+async function signedInWith(profile: StoredProfile | null) {
+  fakeApi.on("GET /api/v1/profile", () =>
+    profile ? json(profile) : json({ error: { code: "no_profile", message: "No profile." } }, 404),
+  );
+  setMode({ kind: "account", userId: "u1", accessToken: "t" });
+  await act(() => loadAccountProfile());
+}
 
 function apiSource() {
   const calls: MatchesRequest[] = [];
@@ -24,7 +39,8 @@ function apiSource() {
 }
 
 describe("MatchesScreen against the API", () => {
-  it("asks for a profile, and doesn't search, when this browser has none", () => {
+  it("asks for a profile, and doesn't search, when the account has none", async () => {
+    await signedInWith(null);
     const { source, calls } = apiSource();
     render(<MatchesScreen source={source} scenario="default" />);
     expect(screen.getByRole("heading", { name: /Tell us what you’re looking for/ })).toBeInTheDocument();
@@ -32,12 +48,11 @@ describe("MatchesScreen against the API", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("treats a profile with no skills and no field as no profile, and doesn't search", () => {
-    writeProfile({
-      version: 1,
-      profile: { skills: [], years_experience: null, preferences: { workplace: [], countries: [], seniority: [] } },
+  it("treats a profile with no skills and no field as no profile, and doesn't search", async () => {
+    await signedInWith({
+      version: 2,
+      profile: { field: null, skills: [], years_experience: null, preferences: { workplace: [], countries: [], seniority: [] } },
       rules: [],
-      query: null,
       updated_at: "2026-11-28T00:00:00.000Z",
     });
     const { source, calls } = apiSource();
@@ -47,11 +62,10 @@ describe("MatchesScreen against the API", () => {
   });
 
   it("waits as long as the API's Retry-After says when rate-limited", async () => {
-    writeProfile({
-      version: 1,
+    await signedInWith({
+      version: 2,
       profile: { skills: ["SQL"], years_experience: null, preferences: {} },
       rules: [],
-      query: null,
       updated_at: "2026-11-28T00:00:00.000Z",
     });
     const source: MatchesSource = {
@@ -66,18 +80,33 @@ describe("MatchesScreen against the API", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toHaveTextContent("Try again in 47s");
   });
 
-  it("searches with the profile, rules and field kept in this browser", async () => {
+  it("searches with the account's stored profile, sending none of it", async () => {
     const saved: StoredProfile = {
-      version: 1,
-      profile: { skills: ["Rust"], years_experience: 4, preferences: { workplace: ["remote"], countries: [], seniority: [] } },
+      version: 2,
+      profile: {
+        field: { id: "other", other: "Systems programming" },
+        skills: ["Rust"],
+        years_experience: 4,
+        preferences: { workplace: ["remote"], countries: [], seniority: [] },
+      },
       rules: [{ kind: "workplace", allowed: ["remote"], strict: true }],
-      query: "Systems programming",
       updated_at: "2026-11-28T00:00:00.000Z",
     };
-    writeProfile(saved);
+    await signedInWith(saved);
     const { source, calls } = apiSource();
     render(<MatchesScreen source={source} scenario="default" />);
     await screen.findByRole("region", { name: "5 matches" });
-    expect(calls).toEqual([{ profile: saved.profile, rules: saved.rules, query: "Systems programming", accessToken: "t" }]);
+    expect(calls).toEqual([
+      { profile: saved.profile, rules: saved.rules, useStoredProfile: true, savedAt: saved.updated_at, accessToken: "t" },
+    ]);
+  });
+
+  it("ApiSource posts only the limit when the server is to use the stored profile", async () => {
+    fakeApi.on("POST /api/v1/search", () => json({ error: { code: "rate_limited", message: "Slow down." } }, 429));
+    const request = { profile: { skills: ["Rust"] }, rules: [], useStoredProfile: true, accessToken: "t" };
+    await expect(new ApiSource().dailyMatches(request)).rejects.toThrow("Slow down.");
+    const search = apiCalls.find((c) => c.path === "/api/v1/search")!;
+    expect(search.body).toEqual({ limit: 5 });
+    expect(search.auth).toBe("Bearer t");
   });
 });

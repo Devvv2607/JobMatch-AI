@@ -12,6 +12,7 @@ import {
   FIXTURE_PROFILE,
   FIXTURE_RULES,
   SCENARIOS,
+  SCENARIOS_ENABLED,
   type MatchesRequest,
   type MatchesSource,
   type Scenario,
@@ -37,7 +38,7 @@ const DEGRADED_NOTES: Record<string, string> = {
   vector_unavailable: "meaning-based search was unavailable, so matches come from keywords alone",
 };
 
-type Request = Omit<MatchesRequest, "accessToken">;
+type Request = Omit<MatchesRequest, "accessToken"> & { savedAt?: string };
 
 function useDailyMatches(source: MatchesSource, request: Request | null, accessToken: string | null, enabled: boolean) {
   const [state, setState] = useState<State>({ status: "loading" });
@@ -75,15 +76,16 @@ export function MatchesScreen({ source, scenario }: { source: MatchesSource; sce
   const enabled = !usesApi || auth.status === "signed-in";
   const stored = useStoredProfile();
 
-  // Test data searches with the test profile. The API searches with the profile kept in
-  // this browser, and without one there is nothing to search with yet.
+  // Test data searches with the test profile. The API searches with the signed-in user's
+  // stored profile (the server reads it), and without one there is nothing to search with.
   const request = useMemo<Request | null>(() => {
-    if (!usesApi) return { profile: FIXTURE_PROFILE, rules: FIXTURE_RULES, query: null };
+    if (!usesApi) return { profile: FIXTURE_PROFILE, rules: FIXTURE_RULES };
     // A profile with no skills and no field (every onboarding step skipped) gives the API
     // nothing to search with: it would answer 422, so treat it as no profile.
     if (stored?.status !== "ready" || !canSearch(stored.stored)) return null;
-    const { profile, rules, query } = stored.stored;
-    return { profile, rules, query };
+    const { profile, rules, updated_at } = stored.stored;
+    // updated_at is in the key, so a saved change searches again.
+    return { profile, rules, useStoredProfile: true, savedAt: updated_at };
   }, [usesApi, stored]);
   const noProfile = usesApi && stored !== null && request === null;
   const { state, retry } = useDailyMatches(source, request, accessToken, enabled);
@@ -128,7 +130,7 @@ export function MatchesScreen({ source, scenario }: { source: MatchesSource; sce
           )}
         </div>
 
-        {!usesApi && <ScenarioNav current={scenario} />}
+        {!usesApi && SCENARIOS_ENABLED && <ScenarioNav current={scenario} />}
       </main>
     </div>
   );

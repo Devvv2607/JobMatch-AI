@@ -42,6 +42,7 @@ from app.retrieval.bm25 import Bm25Holder, Bm25Index
 from app.retrieval.filters import PoolCounts, RuleResult, allowed_ids, outcomes, pool_counts
 from app.retrieval.rules import Rule, WorkEligibility, allowed, base_pool, needs_company
 from app.retrieval.schemas import (
+    DESCRIPTION_CHARS,
     JobSummary,
     PoolSummary,
     RuleBreach,
@@ -61,7 +62,9 @@ logger = logging.getLogger(__name__)
 # Characters of search_text handed to the reranker's tokenizer; it truncates to
 # RERANK_MAX_TOKENS anyway, this only avoids tokenising whole long postings.
 _PASSAGE_CHARS = 2000
-_CACHE_PREFIX = "search:v1:"
+# v2: JobSummary gained the card fields (5c). The user id is in the key, so "Delete my
+# data" can find a user's cached responses (app/privacy/deletion.py).
+_CACHE_PREFIX = "search:v2:"
 # Distinct dealbreaker sets whose allowed ids and counts each process keeps.
 _POOL_CACHE_SIZE = 64
 
@@ -217,6 +220,11 @@ _SUMMARY_COLUMNS = (
     Job.alternate_sources,
     Job.eligibility_scope,
     Job.search_text,
+    Job.description,
+    Job.description_quality,
+    Job.poster_type,
+    Job.engagement_type,
+    Job.salary_refusal,
 )
 
 
@@ -270,6 +278,7 @@ async def load_jobs(
             r.location, r.eligibility_scope, list(r.work_countries), r.alternate_sources, country
         )
         locations = [primary, *(loc for loc in r.all_locations if loc != primary)]
+        text = (r.search_text or r.description or "").strip()
         summary = JobSummary(
             id=r.id,
             title=r.title,
@@ -293,6 +302,15 @@ async def load_jobs(
             posted_at=r.posted_at,
             first_seen_at=r.first_seen_at,
             status=r.status,
+            description=text[:DESCRIPTION_CHARS],
+            description_truncated=len(text) > DESCRIPTION_CHARS,
+            description_quality=r.description_quality,
+            eligibility_scope=r.eligibility_scope,
+            work_countries=list(r.all_work_countries),
+            poster_type=r.poster_type,
+            engagement_type=r.engagement_type,
+            source_count=1 + len(r.alternate_sources or []),
+            salary_refusal=r.salary_refusal,
         )
         facts = JobFacts(
             skills=list(r.skills),
@@ -553,7 +571,7 @@ async def cached_search(
     index = await engine.bm25_index()
     version = index.version if index else "none"
     digest = hashlib.sha256(f"{user_id}|{version}|{request.model_dump_json()}".encode()).hexdigest()
-    key = _CACHE_PREFIX + digest
+    key = f"{_CACHE_PREFIX}{user_id}:{digest}"
     try:
         hit = await redis.get(key)
     except RedisError:

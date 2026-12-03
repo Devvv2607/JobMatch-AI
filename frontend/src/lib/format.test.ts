@@ -60,11 +60,11 @@ describe("explanation text", () => {
     );
   });
   it("words rule breaches and turns enum values into words", () => {
-    expect(breachText({ kind: "employment_type", rule: "Employment: full_time, contract", outcome: "violates", reason: null })).toEqual({
-      lead: "Breaks “Employment: full-time, contract”",
+    expect(breachText({ kind: "employment_type", rule: "Employment: full-time or contract", outcome: "violates", reason: null })).toEqual({
+      lead: "Breaks “Employment: full-time or contract”",
       detail: null,
     });
-    expect(breachText({ kind: "min_salary_usd", rule: "Salary at least USD 15,000 a year", outcome: "unknown", reason: "Salary not listed" }).detail).toBe(
+    expect(breachText({ kind: "min_salary", rule: "Salary at least INR 1,200,000 a year (about USD 12,776 a year)", outcome: "unknown", reason: "Salary not listed" }).detail).toBe(
       "Salary not listed",
     );
   });
