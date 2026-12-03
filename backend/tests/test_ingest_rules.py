@@ -8,6 +8,7 @@ from app.ingest.eligibility import (
     UNKNOWN,
     WorkLocation,
     from_description,
+    from_title,
     parse_location,
     work_location,
 )
@@ -141,6 +142,161 @@ def test_combined_and_sales_region_names() -> None:
 )
 def test_locations_that_name_no_place_are_unparsed(text: str) -> None:
     assert parse_location(text) is None
+
+
+# Real cases from the board-health review (2026-12-03) and the live pool's dry run.
+@pytest.mark.parametrize(
+    ("text", "scope", "countries"),
+    [
+        # A city or state followed by a different country belongs to that country.
+        ("Any, Punjab, Pakistan", "listed", {"PK"}),  # Recruitee, allshoretalent
+        ("Punjab", "listed", {"IN"}),  # India's Punjab on its own
+        ("Punjab, India", "listed", {"IN"}),
+        ("San Jose, San José, Costa Rica", "listed", {"CR"}),  # not San Jose, CA
+        # A list keeps every place, even when one of them is a country.
+        ("Dublin or Germany (Berlin or Remote)", "listed", {"IE", "DE"}),  # Stripe
+        (
+            "Seattle, San Francisco, New York, Chicago, Atlanta, Remote in the US, Canada",
+            "listed",
+            {"US", "CA"},
+        ),  # Stripe
+        ("New York, US - Remote (East Coast), Toronto", "listed", {"US", "CA"}),  # Stripe
+        # "Anywhere" next to a place means anywhere in that place.
+        ("Anywhere in, Ohio, United States", "listed", {"US"}),  # Recruitee, anywhereworks
+        ("Anywhere in, Georgia, United States", "listed", {"US"}),
+        ("Anywhere, North Carolina, United States", "listed", {"US"}),
+        ("Remote, Anywhere in North America", "listed", {"US", "CA", "MX"}),  # Postscript
+        ("Remote - Anywhere", "worldwide", set()),
+        # Country names with "and" in them, and countries added 2026-12-03.
+        ("Bosnia and Herzegovina", "listed", {"BA"}),  # Workable, 360dialog
+        ("Remote - Bosnia and Herzegovina; Remote - Japan", "listed", {"BA", "JP"}),  # 5CA
+        ("Herat, Herat, Afghanistan", "listed", {"AF"}),  # Workable, acclaro
+        ("Ecuador", "listed", {"EC"}),  # Workable, acclaro
+        ("Remote (Jamaica)", "listed", {"JM"}),  # Ashby, Clipboard
+        ("Port of Spain, Trinidad and Tobago", "listed", {"TT"}),
+    ],
+)
+def test_location_false_positives_from_real_boards(
+    text: str, scope: str, countries: set[str]
+) -> None:
+    parsed = parse_location(text)
+    assert parsed is not None
+    assert parsed[0] == scope
+    assert set(parsed[1]) == countries
+
+
+def test_explicit_country_outranks_an_indian_state_for_india_eligibility() -> None:
+    pakistan = work_location(
+        posting(source="recruitee", locations=["Any, Punjab, Pakistan"], workplace="remote"), ""
+    )
+    india = work_location(
+        posting(source="recruitee", locations=["Any, Punjab, India"], workplace="remote"), ""
+    )
+    assert pakistan.eligibility_for("IN") == "ineligible"
+    assert india.eligibility_for("IN") == "eligible"
+
+
+def test_allshoretalent_job_lists_pakistan_and_india_but_not_the_us() -> None:
+    work = work_location(
+        posting(
+            source="recruitee",
+            locations=[
+                "Any, Buenos Aires, Argentina",
+                "San Jose, San José, Costa Rica",
+                "Any, Punjab, Pakistan",
+                "Any, Delhi, India",
+            ],
+            workplace="remote",
+            structured_countries=["AR", "CR", "IN", "PK"],
+            structured_country_field="recruitee.locations.country_code",
+        ),
+        "",
+    )
+    assert set(work.countries) == {"AR", "CR", "IN", "PK"}
+
+
+def test_anywhere_in_a_us_state_is_not_worldwide() -> None:
+    work = work_location(
+        posting(
+            source="recruitee",
+            title="Client Experience Associate - Work From Home",
+            locations=[
+                "Anywhere in, Ohio, United States",
+                "Anywhere, North Carolina, United States",
+            ],
+            workplace="remote",
+            structured_countries=["US"],
+            structured_country_field="recruitee.locations.country_code",
+        ),
+        "",
+    )
+    assert work.countries == ("US",)
+    assert work.eligibility_for("IN") == "ineligible"
+
+
+WORLDWIDE_TEXT = "We hire from anywhere in the world."
+
+
+@pytest.mark.parametrize(
+    ("title", "countries", "rule"),
+    [
+        ("Senior Sales Engineer - UK", ("GB",), "title:country"),  # Camunda
+        ("Senior Sales Engineer - Benelux", ("BE", "LU", "NL"), "title:region"),  # Camunda
+        ("Support Specialist (EMEA) - Remote", None, "title:region"),  # 360dialog
+    ],
+)
+def test_a_place_in_the_title_outranks_a_worldwide_description(
+    title: str, countries: tuple[str, ...] | None, rule: str
+) -> None:
+    work = work_location(posting(title=title, locations=["Remote"]), WORLDWIDE_TEXT)
+    assert work.scope == "listed"
+    assert work.source == rule
+    assert work.eligibility_for("IN") == "ineligible"
+    if countries is not None:
+        assert work.countries == countries
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Analyst - IT",  # two-letter codes in titles are not countries
+        "Head of Sales - Worldwide",  # a title never widens
+        "Software Engineer",
+    ],
+)
+def test_titles_that_name_no_place_leave_the_description_to_decide(title: str) -> None:
+    assert from_title(title) is None
+    work = work_location(posting(title=title, locations=["Remote"]), WORLDWIDE_TEXT)
+    assert work.source == "description:worldwide"
+
+
+def test_acclaro_locale_translator_is_its_location_not_worldwide() -> None:
+    work = work_location(
+        posting(
+            source="workable",
+            title="Freelance Creative Marketing Translator & Transcreator | Spanish (Ecuador)",
+            locations=["Ecuador"],
+            workplace="remote",
+        ),
+        WORLDWIDE_TEXT,
+    )
+    assert work.countries == ("EC",)
+    assert work.eligibility_for("IN") == "ineligible"
+
+
+def test_worldwide_description_does_not_override_a_location_we_cannot_read() -> None:
+    work = work_location(
+        posting(source="workable", locations=["Port Louis, Mauritius"], workplace="remote"),
+        WORLDWIDE_TEXT,
+    )
+    assert work == WorkLocation("unknown", (), "description:worldwide_vs_location")
+    assert work.eligibility_for("IN") == "unknown"
+
+
+def test_placeholder_locations_still_let_the_description_decide() -> None:
+    for location in ["N/A", "Remote", "LOCATION"]:
+        work = work_location(posting(locations=[location]), WORLDWIDE_TEXT)
+        assert work.source == "description:worldwide", location
 
 
 # --- eligibility order -----------------------------------------------------------------

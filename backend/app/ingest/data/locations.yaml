@@ -94,6 +94,38 @@ countries:
   JO: [jordan]
   SV: [el salvador]
   SC: [seychelles]
+  # Added 2026-12-03 from the boards rejected in the board-health review.
+  EC: [ecuador]
+  PR: [puerto rico]
+  AF: [afghanistan]
+  TJ: [tajikistan]
+  UZ: [uzbekistan]
+  BA: [bosnia and herzegovina, bosnia]
+  BO: [bolivia]
+  GT: [guatemala]
+  HN: [honduras]
+  NI: [nicaragua]
+  PA: [panama, panamá]
+  PY: [paraguay]
+  VE: [venezuela]
+  DO: [dominican republic]
+  # Added 2026-12-03: Jamaica (a live Clipboard job) and the other Caribbean and Latin
+  # American countries the list lacked.
+  JM: [jamaica]
+  CU: [cuba]
+  HT: [haiti]
+  TT: [trinidad and tobago, trinidad]
+  BB: [barbados]
+  BS: [bahamas, the bahamas]
+  BZ: [belize]
+  GY: [guyana]
+  SR: [suriname]
+  DM: [dominica]
+  GD: [grenada]
+  LC: [saint lucia, st lucia, st. lucia]
+  VC: [saint vincent and the grenadines]
+  AG: [antigua and barbuda, antigua]
+  KN: [saint kitts and nevis, st kitts and nevis]
 
 cities:
   IN: [bengaluru, bangalore, mumbai, bombay, new delhi, delhi, delhi ncr, ncr, gurugram, gurgaon,

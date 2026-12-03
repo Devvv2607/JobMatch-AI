@@ -126,6 +126,15 @@ not fixed in board-health):
 - A description saying "worldwide" makes a job worldwide even when its title or location
   limits it (`Support Specialist (EMEA) - Remote`; Acclaro's locale-specific translators).
 
+**Done on branch eligibility-fixes (2026-12-03)**: all three fixed (decision log,
+2026-12-03 ingest row); the 4 boards stay rejected. Follow-ups:
+- After the next ingest, report (read-only) how many of the 903 Greenhouse jobs whose
+  eligibility came from the offices field changed, with examples (the dry run could not
+  rebuild them: the offices text is not stored).
+- **Open: `Tbilisi, Georgia` is read as the US state.** `georgia` is only a US state name
+  in the gazetteer. Disambiguate: a known Georgian city (Tbilisi, Batumi, Kutaisi) next
+  to "Georgia" means the country (GE).
+
 **Open, from the race review (2026-12-03), pre-existing, not changed in board-health:**
 `app/ingest/lock.py`: if the lock refresher's Redis call raises, the refresher task dies
 and `finally` re-raises that error, so the release is skipped and the run's result is
