@@ -185,6 +185,54 @@ def test_location_false_positives_from_real_boards(
     assert set(parsed[1]) == countries
 
 
+# From the branch review: the "place, state, country" rule must not drop Indian cities.
+@pytest.mark.parametrize(
+    ("text", "countries"),
+    [
+        ("Gurgaon, HR", {"IN", "HR"}),  # HR: Haryana, not only Croatia's code
+        ("Chandigarh, CH", {"IN", "CH"}),
+        ("Bengaluru, Singapore", {"IN", "SG"}),  # a list, not a city in Singapore
+        ("Bangalore, Germany", {"IN", "DE"}),
+        ("Bangalore, Singapore, Sydney", {"IN", "SG", "AU"}),
+        ("Remote - Trinidad & Tobago", {"TT"}),
+        ("Remote, UTC+5:30", {"IN"}),
+    ],
+)
+def test_review_cases_keep_every_place(text: str, countries: set[str]) -> None:
+    parsed = parse_location(text)
+    assert parsed is not None and set(parsed[1]) == countries
+
+
+def test_anywhere_in_the_world_is_worldwide() -> None:
+    assert parse_location("Remote - Anywhere in the world") == (
+        "worldwide",
+        frozenset(),
+        "worldwide",
+    )
+
+
+@pytest.mark.parametrize(
+    "location",
+    ["Remote (Async)", "Remote, Any", "Home based", "Remote (EST)", "Distributed team", "UTC-5"],
+)
+def test_filler_in_a_location_does_not_block_a_worldwide_description(location: str) -> None:
+    work = work_location(posting(locations=[location]), WORLDWIDE_TEXT)
+    assert work.source == "description:worldwide"
+
+
+def test_a_description_naming_india_outranks_a_place_in_the_title() -> None:
+    work = work_location(
+        posting(title="Engineer (EMEA)", locations=["Remote"]),
+        "Candidates must be based in India.",
+    )
+    assert work.source == "description:india"
+    assert work.eligibility_for("IN") == "eligible"
+
+
+def test_america_alone_in_a_title_is_not_a_country() -> None:
+    assert from_title("Account Executive, America") is None
+
+
 @pytest.mark.parametrize("text", ["SR", "Sr", "Sr.", "Remote - SR", "DM", "LC", "GD", "KN"])
 def test_name_only_countries_never_match_by_code(text: str) -> None:
     # "Sr" is Senior in job data; DM, LC, GD and KN are as ambiguous.

@@ -5,10 +5,11 @@ Order:
 2. Location fields (the ATS location strings, Remotive's candidate_required_location):
    worldwide phrases, regions, countries, cities, US states.
 3. Remote jobs with a structured country but no usable location text: that country.
-4. Places named in the title ("(EMEA)"): a title can restrict, never widen.
-5. Description text rules ("must be based in the US", "work from anywhere", ...). A
-   worldwide description does not override a location naming a place we cannot read.
-6. Otherwise unknown.
+4. Description rules that name a country ("must be based in India").
+5. Places named in the title ("(EMEA)"): a title can restrict, never widen.
+6. The worldwide description rule ("work from anywhere"), unless a location names a
+   place we cannot read.
+7. Otherwise unknown.
 
 The result is stored per job (scope, countries, source). Eligibility for a candidate is
 computed from it: worldwide -> eligible; listed -> eligible only if the candidate's
@@ -67,13 +68,20 @@ _QUALIFIER_SUFFIX = re.compile(
 _CODE_PREFIX = re.compile(r"^([a-z]{2})-\s*(.+)$")
 
 
-# Separators between places listed in one string ("London, UK; Berlin | Remote"). Within
-# one group, a country named explicitly outranks a city or state that belongs elsewhere.
+# Separators between places listed in one string ("London, UK; Berlin | Remote").
 _GROUP = re.compile(r"\s*[|;/]\s*")
 # "Anywhere" means worldwide only on its own: "Anywhere in, Ohio, United States" is the US.
 _ANYWHERE = frozenset({"anywhere", "remote anywhere", "anywhere in"})
 _AND = "_and_"  # protects " and " inside country names from _SPLIT
-_SPLIT_KEEP = re.compile(f"({_SPLIT.pattern})", re.I)
+_WORLD = frozenset({"world", "the world"})
+_TITLE_SKIP = frozenset({"america"})
+# Words that are not places, so they never count as an unrecognised place either.
+_FILLER = re.compile(
+    r"^(?:any|anyplace|async|asynchronous|home|home[- ]based|work from home|wfh|team|"
+    r"distributed team|remote team|world ?wide|the world|"
+    r"(?:est|edt|pst|pdt|cst|cdt|mst|cet|cest|gmt|utc|bst)(?:\s*[+-]\s*\d{1,2}(?::\d{2})?)?)$",
+    re.I,
+)
 # "Anywhere in North America" is North America.
 _ANYWHERE_IN = re.compile(r"^anywhere in (?:the )?", re.I)
 
@@ -93,16 +101,9 @@ def _and_countries() -> tuple[str, ...]:
 def _scan_group(group: str, *, codes: bool) -> _Scan:
     g = gazetteer()
     places: list[tuple[str, frozenset[str]]] = []
-    chain: list[int | None] = []  # per token: index into places, or None
-    commas: list[bool] = []  # per token: is the separator after it a comma?
     worldwide = anywhere = unrecognised = False
-    pieces = _SPLIT_KEEP.split(group)
-    for i in range(0, len(pieces), 2):
-        part = pieces[i]
-        comma = i + 1 < len(pieces) and pieces[i + 1].strip() == ","
+    for part in _SPLIT.split(group):
         if not part or not part.strip():
-            if chain:
-                commas[-1] = commas[-1] and comma
             continue
         token = _REMOTE_PREFIX.sub("", part.strip()).strip(" .")
         token = _QUALIFIER_SUFFIX.sub("", token).replace(f" {_AND} ", " and ")
@@ -114,65 +115,52 @@ def _scan_group(group: str, *, codes: bool) -> _Scan:
             and glued.group(1).upper() in g.text_codes
         ):
             token = glued.group(2).strip()
-        place: tuple[str, frozenset[str]] | None = None
         if not token or _NOISE.match(token):
-            pass
-        elif token in _ANYWHERE:
+            continue
+        if not codes and token in _TITLE_SKIP:
+            continue  # titles: "Account Executive, America" names no country
+        if token in _ANYWHERE:
             anywhere = True
-        elif token in g.worldwide:
+        elif token in g.worldwide or token in _WORLD:  # "Anywhere in the world"
             worldwide = True
         elif token in g.regions:
-            place = ("region", g.regions[token])
+            places.append(("region", g.regions[token]))
         elif (code := g.countries.get(token)) is not None:
-            place = ("country", frozenset({code}))
+            places.append(("country", frozenset({code})))
         elif (
             codes
             and token.upper() in g.text_codes
             and len(token) == 2
             and token not in g.us_state_abbreviations
         ):
-            place = ("country", frozenset({token.upper()}))
+            places.append(("country", frozenset({token.upper()})))
         elif token in g.cities:
-            place = ("city", frozenset({g.cities[token]}))
+            places.append(("city", frozenset({g.cities[token]})))
         elif token in g.us_state_names:
-            place = ("us_state", frozenset({"US"}))
-        elif re.search(r"[a-z]{3}", token):
+            places.append(("us_state", frozenset({"US"})))
+        elif re.search(r"[a-z]{3}", token) and not _FILLER.match(token):
             unrecognised = True
-        if place is not None:
-            places.append(place)
-        chain.append(len(places) - 1 if place is not None else None)
-        commas.append(comma)
+    segments = [s.strip(" .") for s in group.split(",")]
     # "Any, Punjab, Pakistan" is Pakistan, though India has a Punjab too; "San Jose, San
-    # José, Costa Rica" is Costa Rica: a city or state followed, through commas only, by a
-    # different country belongs to that country. A list ("Dublin or Germany") is kept.
-    dropped: set[int] = set()
-    for t, idx in enumerate(chain):
-        if idx is None or places[idx][0] not in ("city", "us_state"):
-            continue
-        for u in range(t + 1, len(chain)):
-            if not commas[u - 1]:
-                break
-            nxt = chain[u]
-            if nxt is None:
-                continue
-            kind, found = places[nxt]
-            if kind == "country" and not places[idx][1] <= found:
-                dropped.add(idx)
-            break
-    kept = tuple(p for i, p in enumerate(places) if i not in dropped)
-    segments = [s.strip() for s in group.split(",")]
+    # José, Costa Rica" is Costa Rica. Only the ATS "place, state, country" form, with the
+    # country written as a name: "Gurgaon, HR" (Haryana) and the list "Bengaluru,
+    # Singapore" keep their Indian city.
+    if len(segments) == 3 and len(segments[2]) > 2 and segments[2] in g.countries:
+        country = frozenset({g.countries[segments[2]]})
+        places = [p for p in places if p[0] not in ("city", "us_state") or p[1] <= country]
     # "Austin, TX": a state abbreviation as the last comma-separated part.
-    if codes and not kept and len(segments) >= 2 and segments[-1] in g.us_state_abbreviations:
-        kept = (("us_state", frozenset({"US"})),)
-    if anywhere and not kept:
+    if codes and not places and len(segments) >= 2 and segments[-1] in g.us_state_abbreviations:
+        places.append(("us_state", frozenset({"US"})))
+    if anywhere and not places:
         worldwide = True
-    return _Scan(worldwide, kept, unrecognised)
+    return _Scan(worldwide, tuple(places), unrecognised)
 
 
 def _scan(text: str, *, codes: bool = True) -> list[_Scan]:
     lowered = " ".join(text.lower().split())
     for name in _and_countries():
-        lowered = lowered.replace(name, name.replace(" and ", f" {_AND} "))
+        protected = name.replace(" and ", f" {_AND} ")
+        lowered = lowered.replace(name, protected).replace(name.replace(" and ", " & "), protected)
     return [_scan_group(group, codes=codes) for group in _GROUP.split(lowered) if group.strip()]
 
 
@@ -301,10 +289,12 @@ def work_location(posting: RawPosting, description_text: str) -> WorkLocation:
         return located
     if structured is not None:
         return structured
+    described = from_description(description_text)
+    if described is not None and described.scope == "listed":
+        return described  # "must be based in India" outranks a place in the title
     titled = from_title(posting.title)
     if titled is not None:
         return titled
-    described = from_description(description_text)
     if described is not None and described.scope == "worldwide":
         # "Work from anywhere" in the description of a job whose location names a place
         # the gazetteer does not know ("Ecuador", a locale-specific translator) is not

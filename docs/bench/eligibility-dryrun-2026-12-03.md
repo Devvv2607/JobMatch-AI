@@ -7,7 +7,7 @@ and once with the branch's code, then compared with `docs/bench/eligibility_dryr
 Commands (Git Bash; worker container, since api was stopped to free RAM):
 
 ```
-docker cp backend/app jobmatch-worker-1:/tmp/newapp/app
+docker cp backend/app jobmatch-worker-1:/tmp/newapp/app   # a fresh folder each run
 docker cp docs/bench/eligibility_dryrun.py jobmatch-worker-1:/tmp/elig_dryrun.py
 docker exec -w /app -e PYTHONPATH=/app jobmatch-worker-1 python /tmp/elig_dryrun.py /tmp/old.jsonl
 docker exec -w /tmp/newapp -e PYTHONPATH=/tmp/newapp jobmatch-worker-1 python /tmp/elig_dryrun.py /tmp/new.jsonl
@@ -15,8 +15,9 @@ docker cp jobmatch-worker-1:/tmp/old.jsonl <dir>/old.jsonl; docker cp jobmatch-w
 python docs/bench/eligibility_dryrun_compare.py <dir>
 ```
 
-Code compared: `main` 50b98ef (image; `eligibility.py` checked identical) against branch
-commit 85784c2. "Reconstruction mismatches" are jobs where `main`'s code on the rebuilt
+Code compared: `main` 50b98ef (image; `eligibility.py` checked identical) against the
+branch after the review fixes (the PR's head). Earlier runs on commits 8a7632f and
+85784c2 gave the same 17 changes. "Reconstruction mismatches" are jobs where `main`'s code on the rebuilt
 posting does not reproduce the stored values: all 903 are Greenhouse jobs decided by the
 offices field, whose text is not stored; they are excluded and left to the next ingest.
 Examples are a seeded shuffle (seed 0), at most 10 per group; country lists are cut to 6.

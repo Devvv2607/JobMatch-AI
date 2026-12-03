@@ -128,12 +128,14 @@ not fixed in board-health):
 
 **Done on branch eligibility-fixes (2026-12-03)**: all three fixed (decision log,
 2026-12-03 ingest row); the 4 boards stay rejected. Follow-ups:
-- After the next ingest, report (read-only) how many of the 903 Greenhouse jobs whose
-  eligibility came from the offices field changed, with examples (the dry run could not
-  rebuild them: the offices text is not stored).
+- After the next ingest, report (read-only) how many of the 903 offices-decided Greenhouse
+  jobs the dry run could not rebuild changed, with examples (the offices text is not
+  stored; docs/bench/eligibility-dryrun-2026-12-03.md).
 - **Open: `Tbilisi, Georgia` is read as the US state.** `georgia` is only a US state name
   in the gazetteer. Disambiguate: a known Georgian city (Tbilisi, Batumi, Kutaisi) next
   to "Georgia" means the country (GE).
+- Open, from the branch review: the place-state-country rule only reads forward, so
+  `Pakistan, Punjab` is still read as IN and PK.
 
 **Open, from the race review (2026-12-03), pre-existing, not changed in board-health:**
 `app/ingest/lock.py`: if the lock refresher's Redis call raises, the refresher task dies
