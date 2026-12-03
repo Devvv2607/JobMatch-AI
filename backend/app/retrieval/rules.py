@@ -17,9 +17,14 @@ it; `strict=True` rules it out. A job that clearly violates a rule is always rul
 
 Adding a rule type: subclass `Rule`, give it a unique `kind` literal, implement
 `unknown`/`passes`/`describe`, and add it to `DealbreakerRule` below. Nothing else changes.
+
+`describe` is the text people read, in words ("Open to candidates in India"). The eval
+judge reads `judge_text` instead, which is frozen: the judge's stored labels are keyed by
+a hash of their input, so changing that wording would mark every label stale
+(tests/test_rule_text.py pins it).
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -27,7 +32,8 @@ from sqlalchemy import ColumnElement, and_, case, false, func, literal, not_, or
 from sqlalchemy.dialects.postgresql import array
 
 from app.ingest.companies import company_slug
-from app.ingest.countries import country_code
+from app.ingest.countries import country_code, country_name
+from app.ingest.salary import fx_table, to_annual_usd
 from app.models import Company, Job
 
 Outcome = Literal["pass", "unknown", "violates"]
@@ -70,6 +76,11 @@ class Rule(BaseModel):
     def describe(self) -> str:
         """What the rule asks for, in words, for the ruled-out list and flags."""
         raise NotImplementedError
+
+    def judge_text(self) -> str:
+        """The wording the eval judge reads. Frozen (see the module docstring): a rule
+        whose `describe` changed overrides this with its earlier wording."""
+        return self.describe()
 
     def unknown_reason(self) -> str:
         return "Not stated in the posting"
@@ -114,6 +125,9 @@ class WorkEligibility(Rule):
         )
 
     def describe(self) -> str:
+        return f"Open to candidates in {country_name(self.country)}"
+
+    def judge_text(self) -> str:
         return f"Open to candidates in {self.country}"
 
     def unknown_reason(self) -> str:
@@ -152,6 +166,19 @@ class LocationRule(Rule):
         return "The posting gives no location"
 
 
+_WORDS = {
+    "onsite": "on-site",
+    "full_time": "full-time",
+    "part_time": "part-time",
+}
+
+
+def _or(words: Iterable[str]) -> str:
+    """ "a", "a or b", "a, b or c"."""
+    items = list(words)
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} or {items[-1]}"
+
+
 def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -167,6 +194,9 @@ class WorkplaceRule(Rule):
         return Job.remote_policy.in_(self.allowed)
 
     def describe(self) -> str:
+        return f"Workplace: {_or(_WORDS.get(w, w) for w in self.allowed)}"
+
+    def judge_text(self) -> str:
         return f"Workplace: {' or '.join(self.allowed)}"
 
     def unknown_reason(self) -> str:
@@ -175,7 +205,8 @@ class WorkplaceRule(Rule):
 
 class MinSalary(Rule):
     """Annual salary in USD (converted with the dated FX table). The top of the posted
-    range is compared, so a range that reaches the minimum passes."""
+    range is compared, so a range that reaches the minimum passes. Kept for the eval
+    harness and older clients; `min_salary` takes the user's own currency."""
 
     kind: Literal["min_salary_usd"] = "min_salary_usd"
     amount: int = Field(gt=0)
@@ -193,6 +224,50 @@ class MinSalary(Rule):
         return "Salary not listed"
 
 
+SalaryInterval = Literal["year", "month"]
+
+
+class MinSalaryNative(Rule):
+    """A minimum salary in the user's own currency, per year or per month. Converted to
+    annual USD with the same dated table that converts posting salaries
+    (app/ingest/data/fx_rates.yaml, the single source of rates), then compared like
+    `min_salary_usd`."""
+
+    kind: Literal["min_salary"] = "min_salary"
+    amount: float = Field(gt=0, le=1e12)
+    currency: str = Field(min_length=3, max_length=3, description="ISO 4217, from GET /fx")
+    interval: SalaryInterval = "year"
+
+    @field_validator("currency")
+    @classmethod
+    def _known(cls, value: str) -> str:
+        code = value.upper()
+        if code not in fx_table()[1]:
+            raise ValueError("currency not in the rate table (GET /api/v1/fx)")
+        return code
+
+    def usd_per_year(self) -> int:
+        usd = to_annual_usd(self.amount, self.currency, self.interval)
+        assert usd is not None  # noqa: S101  # currency and interval are validated
+        return usd
+
+    def unknown(self) -> ColumnElement[bool]:
+        return and_(Job.salary_min_usd.is_(None), Job.salary_max_usd.is_(None))
+
+    def passes(self) -> ColumnElement[bool]:
+        return func.coalesce(Job.salary_max_usd, Job.salary_min_usd) >= self.usd_per_year()
+
+    def describe(self) -> str:
+        amount = f"{self.amount:,.0f}" if self.amount == int(self.amount) else f"{self.amount:,.2f}"
+        text = f"Salary at least {self.currency} {amount} a {self.interval}"
+        if self.currency != "USD" or self.interval != "year":
+            text += f" (about USD {self.usd_per_year():,} a year)"
+        return text
+
+    def unknown_reason(self) -> str:
+        return "Salary not listed"
+
+
 class SeniorityRule(Rule):
     kind: Literal["seniority"] = "seniority"
     allowed: list[Seniority] = Field(min_length=1)
@@ -201,6 +276,9 @@ class SeniorityRule(Rule):
         return Job.seniority.in_(self.allowed)
 
     def describe(self) -> str:
+        return f"Level: {_or(self.allowed)}"
+
+    def judge_text(self) -> str:
         return f"Level: {', '.join(self.allowed)}"
 
 
@@ -212,6 +290,9 @@ class EmploymentTypeRule(Rule):
         return Job.employment_type.in_(self.allowed)
 
     def describe(self) -> str:
+        return f"Employment: {_or(_WORDS.get(t, t) for t in self.allowed)}"
+
+    def judge_text(self) -> str:
         return f"Employment: {', '.join(self.allowed)}"
 
 
@@ -334,6 +415,7 @@ DealbreakerRule = Annotated[
     | LocationRule
     | WorkplaceRule
     | MinSalary
+    | MinSalaryNative
     | SeniorityRule
     | EmploymentTypeRule
     | ExcludeIndustries

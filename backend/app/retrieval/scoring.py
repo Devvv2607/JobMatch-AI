@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.ingest.countries import country_code
 from app.ingest.skills import canonical_skill
@@ -61,12 +61,48 @@ class Preferences(BaseModel):
         return codes
 
 
-class SearchProfile(BaseModel):
-    """What the candidate brings. Until resume parsing exists (Phase 5) it is sent with
-    the request; then it will be read from the stored profile."""
+FieldId = Literal["ml_ai", "data", "backend", "full_stack", "product_analyst", "other"]
+
+# What search reads for a field when the request has no query (a field is "what to look
+# for", as the 5a free-text field sent as `query` was). Words a posting would use.
+FIELD_SEARCH_TEXT: dict[str, str] = {
+    "ml_ai": "machine learning AI engineer",
+    "data": "data engineer data scientist data analyst",
+    "backend": "backend engineer",
+    "full_stack": "full stack engineer",
+    "product_analyst": "product analyst",
+}
+
+
+class FieldChoice(BaseModel):
+    """The candidate's field: one of the eval taxonomy's five, or `other` with text."""
 
     model_config = ConfigDict(extra="forbid")
 
+    id: FieldId
+    other: str | None = Field(
+        default=None, max_length=100, description="Required when id is `other`, else null"
+    )
+
+    @model_validator(mode="after")
+    def _other_text(self) -> "FieldChoice":
+        text = " ".join((self.other or "").split()) or None
+        if self.id == "other" and text is None:
+            raise ValueError("describe the field when choosing other")
+        self.other = text if self.id == "other" else None
+        return self
+
+    def search_text(self) -> str:
+        return self.other or "" if self.id == "other" else FIELD_SEARCH_TEXT[self.id]
+
+
+class SearchProfile(BaseModel):
+    """What the candidate brings. Sent with the request, or read from the signed-in
+    user's stored profile when the request has none (POST /search)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    field: FieldChoice | None = None
     skills: list[str] = Field(default_factory=list, max_length=100)
     years_experience: float | None = Field(default=None, ge=0, le=60)
     preferences: Preferences = Field(default_factory=Preferences)
@@ -92,6 +128,7 @@ class SearchProfile(BaseModel):
         p = self.preferences
         return (
             not self.skills
+            and self.field is None
             and self.years_experience is None
             and not (p.workplace or p.countries or p.seniority)
         )

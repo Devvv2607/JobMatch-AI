@@ -55,6 +55,8 @@ TEST_OVERRIDES = {
     "SEARCH_CACHE_SECONDS": "0",
     "RATE_LIMIT_CREDENTIALS_IP_PER_MINUTE": "1000",
     "CORS_ORIGINS": "http://localhost:3000",
+    # A throwaway key, set explicitly (CI has no .env). Never a real key.
+    "PROFILE_ENCRYPTION_KEY": "dGVzdC1vbmx5LWtleS1ub3QtZm9yLXJlYWwtZGF0YSE=",
 }
 os.environ.update(TEST_OVERRIDES)
 # Not a Settings field, but read by prometheus_client: tests use the single-process

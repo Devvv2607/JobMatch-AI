@@ -16,9 +16,13 @@ class SearchRequest(BaseModel):
     query: str | None = Field(
         default=None,
         max_length=300,
-        description="What to look for. Optional when the profile lists skills.",
+        description="What to look for. Optional when the profile has a field or skills.",
     )
-    profile: SearchProfile | None = None
+    profile: SearchProfile | None = Field(
+        default=None,
+        description="Omitted: the signed-in user's stored profile (PUT /profile) is used, "
+        "with its dealbreakers unless `rules` is given.",
+    )
     rules: list[DealbreakerRule] = Field(default_factory=list, max_length=20)
     limit: int = Field(default=10, ge=1, le=30)
 
@@ -26,16 +30,28 @@ class SearchRequest(BaseModel):
     def _something_to_search(self) -> "SearchRequest":
         if self.query is not None:
             self.query = " ".join(self.query.split()) or None
-        if self.query is None and not (self.profile and self.profile.skills):
-            raise ValueError("give a query, or a profile with skills")
+        if self.profile is not None and self.query is None and not self.has_search_terms():
+            raise ValueError("give a query, or a profile with a field or skills")
         return self
 
+    def has_search_terms(self) -> bool:
+        return bool(self.query_text())
+
     def query_text(self) -> str:
-        """The text both retrievers and the reranker read."""
+        """The text both retrievers and the reranker read: the query; else the profile's
+        field; else its skills."""
         if self.query:
             return self.query
-        skills = self.profile.canonical_skills().values() if self.profile else []
-        return " ".join(skills)
+        if self.profile is None:
+            return ""
+        if self.profile.field is not None:
+            return self.profile.field.search_text()
+        return " ".join(self.profile.canonical_skills().values())
+
+
+# The card shows the description with "Show full description"; past this it is cut (the
+# 90th percentile of live postings was 5,499 characters on 2026-12-03).
+DESCRIPTION_CHARS = 6000
 
 
 class Salary(BaseModel):
@@ -76,6 +92,32 @@ class JobSummary(BaseModel):
     )
     age_note: str | None = Field(
         default=None, description='"posted over a year ago" for a stale posting, else null'
+    )
+    # Card fields (5c). Additive: every one has a default, so older clients are unaffected.
+    description: str = Field(
+        default="",
+        description="The posting text without company boilerplate, plain text, at most "
+        f"{DESCRIPTION_CHARS:,} characters (see `description_truncated`)",
+    )
+    description_truncated: bool = False
+    description_quality: Literal["full", "snippet"] = Field(
+        default="full", description="`snippet`: the source gives only a short excerpt"
+    )
+    eligibility_scope: Literal["worldwide", "listed", "unknown"] = "unknown"
+    work_countries: list[str] = Field(
+        default_factory=list,
+        description="ISO codes the job (or a duplicate merged into it) can be done from",
+    )
+    poster_type: Literal["employer", "staffing_agency"] = "employer"
+    engagement_type: Literal[
+        "full_time", "part_time", "contract", "internship", "freelance_gig"
+    ] = "full_time"
+    source_count: int = Field(
+        default=1, ge=1, description="Sources the same posting was seen at, this one included"
+    )
+    salary_refusal: str | None = Field(
+        default=None,
+        description="Why salary-looking text in the posting was not read as a salary",
     )
 
 
@@ -144,7 +186,10 @@ class ExplanationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     job_id: uuid.UUID
-    profile: SearchProfile | None = None
+    profile: SearchProfile | None = Field(
+        default=None,
+        description="Omitted: the stored profile, with its dealbreakers unless `rules` is given",
+    )
     rules: list[DealbreakerRule] = Field(default_factory=list, max_length=20)
 
 

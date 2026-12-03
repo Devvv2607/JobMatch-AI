@@ -51,6 +51,15 @@ async def purge_refresh_tokens(ctx: dict[Any, Any]) -> int:
     return deleted
 
 
+async def delete_inactive_accounts(ctx: dict[Any, Any]) -> int:
+    """Deletes accounts with no sign-in or token refresh for INACTIVE_ACCOUNT_DAYS (365),
+    with everything stored about them (app/privacy/deletion.py). Idempotent."""
+    from app.privacy.deletion import delete_inactive_accounts as run_cleanup
+
+    async with SessionLocal() as session:
+        return await run_cleanup(session, ctx["redis"], days=get_settings().inactive_account_days)
+
+
 async def backup_database(ctx: dict[Any, Any]) -> dict[str, Any]:
     """The daily pg_dump into ./backups, keeping the newest 7 (skipped on low disk)."""
     from app.ops.backup import backup_database as run_backup
@@ -156,7 +165,10 @@ async def enqueue_catchup_if_stale(
 
 
 def cron_jobs(settings: Settings) -> list[CronJob]:
-    jobs = [cron(purge_refresh_tokens, hour=3, minute=0, run_at_startup=True)]
+    jobs = [
+        cron(purge_refresh_tokens, hour=3, minute=0, run_at_startup=True),
+        cron(delete_inactive_accounts, hour=3, minute=20, unique=True),
+    ]
     if settings.backup_enabled:
         jobs.append(
             cron(

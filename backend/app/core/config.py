@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_JWT_SECRET = "dev-only-secret-not-for-production-use-0000000000"  # noqa: S105
@@ -21,6 +21,13 @@ class Settings(BaseSettings):
     redis_url: str = "redis://redis:6379/0"
 
     jwt_secret: str = DEV_JWT_SECRET
+    # AES-256-GCM key for personal data at rest (profiles, feedback): 32 random bytes in
+    # base64. Empty: saving profiles is switched off (503). Previous keys (comma-separated)
+    # still decrypt, for rotation (app/core/crypto.py, docs/privacy.md).
+    profile_encryption_key: SecretStr = SecretStr("")
+    profile_encryption_previous_keys: SecretStr = SecretStr("")
+    # Accounts with no sign-in or token refresh for this long are deleted (daily cron).
+    inactive_account_days: int = Field(default=365, ge=30)
     access_token_ttl_seconds: int = 900
     refresh_token_ttl_seconds: int = 14 * 24 * 3600
     cookie_secure: bool = False
@@ -232,6 +239,8 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_SECRET must be set to a 32+ character secret in production")
             if not self.cookie_secure:
                 raise ValueError("COOKIE_SECURE must be true in production")
+            if not self.profile_encryption_key.get_secret_value().strip():
+                raise ValueError("PROFILE_ENCRYPTION_KEY must be set in production")
         return self
 
 

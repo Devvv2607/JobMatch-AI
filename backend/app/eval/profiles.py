@@ -55,8 +55,8 @@ class EvalProfile(BaseModel):
         )
 
     def dealbreakers(self) -> list[str]:
-        """The rules in words, as the search API describes them."""
-        return [rule.describe() + (" (strict)" if rule.strict else "") for rule in self.rules]
+        """The rules in words, as the judge reads them (`Rule.judge_text`, frozen)."""
+        return [rule.judge_text() + (" (strict)" if rule.strict else "") for rule in self.rules]
 
 
 def load_profiles(directory: Path | None = None) -> dict[str, EvalProfile]:

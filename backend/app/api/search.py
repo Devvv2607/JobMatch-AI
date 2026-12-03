@@ -1,4 +1,5 @@
 import asyncio
+import uuid
 from typing import Annotated
 
 import httpx
@@ -7,12 +8,13 @@ from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession, rate_limit_user
 from app.core.config import get_settings
-from app.core.errors import ErrorEnvelope, NotFoundError
+from app.core.errors import AppError, ErrorEnvelope, NotFoundError
 from app.core.llm import build_llm_client
 from app.core.llm.client import LLMClient
 from app.core.ratelimit import enforce_rate_limit
 from app.core.redis import redis
 from app.models import Job
+from app.profile.store import load_profile
 from app.retrieval.filters import outcomes
 from app.retrieval.rules import Rule, base_pool
 from app.retrieval.schemas import (
@@ -90,6 +92,28 @@ async def rate_limit_search(user: CurrentUser) -> None:
     )
 
 
+class NothingToSearchError(AppError):
+    status_code = 422
+    code = "no_profile"
+
+
+async def with_stored_profile[R: (SearchRequest, ExplanationRequest)](
+    session: DbSession, user_id: uuid.UUID, body: R
+) -> R:
+    """A request without a profile uses the user's stored one, and its dealbreakers
+    unless the request gives `rules`. An explicit profile is used as sent (the eval
+    harness sends one)."""
+    if body.profile is not None:
+        return body
+    stored = await load_profile(session, user_id)
+    if stored is None:
+        return body
+    update: dict[str, object] = {"profile": stored.profile}
+    if "rules" not in body.model_fields_set:
+        update["rules"] = stored.rules
+    return body.model_copy(update=update)
+
+
 Engine = Annotated[SearchEngine, Depends(get_search_engine)]
 Llm = Annotated[LLMClient, Depends(get_llm_client)]
 
@@ -107,7 +131,13 @@ async def search_jobs(
     body: SearchRequest, user: CurrentUser, session: DbSession, engine: Engine
 ) -> SearchResponse:
     """Jobs that fit the query and profile, after the dealbreakers, each with its scores
-    and a computed explanation; plus the postings the dealbreakers ruled out, and why."""
+    and a computed explanation; plus the postings the dealbreakers ruled out, and why.
+    Without `profile`, the stored profile is used (see `SearchRequest.profile`)."""
+    body = await with_stored_profile(session, user.id, body)
+    if not body.has_search_terms():
+        raise NothingToSearchError(
+            "Add a field or some skills to your profile, or give a search query."
+        )
     return await cached_search(session, engine, body, get_settings(), redis, user.id)
 
 
@@ -126,6 +156,7 @@ async def explain_match(
     """One AI-written sentence for a match, generated from the computed explanation only.
     Counts against the daily AI quota. If the sentence names a skill that is not in the
     explanation it is withheld (`status: dropped`)."""
+    body = await with_stored_profile(session, user.id, body)
     in_pool = await session.scalar(select(Job.id).where(Job.id == body.job_id, base_pool()))
     if in_pool is None:
         raise NotFoundError("Job not found")
