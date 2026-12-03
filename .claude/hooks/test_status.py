@@ -66,9 +66,10 @@ def test_no_sh_anywhere_names_the_places_searched(
     assert str(tmp_path / "pf" / "Git" / "bin" / "sh.exe") in searched
 
 
-def test_the_hook_env_puts_gits_tools_first() -> None:
-    env = status.hook_env(str(Path("C:/Program Files/Git/bin/sh.exe")))
+def test_the_hook_env_puts_gits_tools_first(tmp_path: Path) -> None:
+    git = tmp_path / "Program Files" / "Git"  # no drive colon: ':' splits PATH on Linux
+    env = status.hook_env(str(git / "bin" / "sh.exe"))
     first = env["PATH"].split(status.os.pathsep)[:2]
-    assert Path(first[0]) == Path("C:/Program Files/Git/bin")
-    assert Path(first[1]) == Path("C:/Program Files/Git/usr/bin")
+    assert Path(first[0]) == git / "bin"
+    assert Path(first[1]) == git / "usr" / "bin"
     assert env["CLAUDE_PROJECT_DIR"] == str(status.ROOT)
