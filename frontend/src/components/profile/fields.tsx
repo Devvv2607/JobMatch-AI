@@ -4,13 +4,16 @@ import { useId, useState } from "react";
 
 import { CheckboxGroup, ChipInput, FieldError, Hint, Input, Select, Switch } from "@/components/form/controls";
 import { country, label } from "@/lib/format";
-import { INR_PER_USD, LAKH, type SalaryCurrency, usdHint } from "@/lib/fx";
+import { rateDate, usdHint, useFxRates } from "@/lib/fx";
 import { COUNTRY_CODES, INDUSTRIES } from "@/lib/generated/taxonomy";
 import {
   ALL_LEVELS,
   BACKERS,
   BACKER_LABELS,
   EMPLOYMENT_TYPES,
+  FIELD_IDS,
+  FIELD_LABELS,
+  LAKH,
   LEVELS,
   LIMITS,
   RULE_KINDS,
@@ -22,12 +25,14 @@ import {
   salaryUsd,
   WORKPLACES,
   industryLabel,
+  type DraftKind,
   type Errors,
+  type FieldId,
   type ProfileDraft,
   type RuleDrafts,
+  type SalaryCurrency,
 } from "@/lib/profile/model";
 import { MAX_SKILL_LENGTH, canonicalSkill, collapse, suggestSkills } from "@/lib/skills";
-import type { RuleKind } from "@/lib/types";
 
 /** The id of the control a field's error belongs to (used to move focus to it). */
 export const fieldId = (name: string) => `pf-${name}`;
@@ -39,7 +44,7 @@ export type FieldsProps = {
   /** Onboarding shows the four main dealbreakers; the profile shows the ones that are on. */
   variant?: "onboarding" | "profile";
   /** A dealbreaker to show even if it would sit under "More" (the ruled-out list's edit link). */
-  reveal?: RuleKind;
+  reveal?: DraftKind;
 };
 
 // ---- Resume (a placeholder until 5c) ---------------------------------------------------
@@ -165,15 +170,27 @@ export function LevelFields({ draft, update, errors }: FieldsProps) {
         error={errors.years}
         className="max-w-56"
       />
-      <Input
+      <Select
         id={fieldId("field")}
         label="Field"
-        hint="What you do, in a few words, like “Data engineering”. We search with it."
+        hint="The kind of work you want. We search with it."
         value={draft.field}
-        onChange={(field) => update((d) => ({ ...d, field }))}
+        onChange={(field) => update((d) => ({ ...d, field: field as FieldId | "" }))}
+        options={FIELD_IDS.map((id) => ({ value: id, label: FIELD_LABELS[id] }))}
+        placeholder="Choose a field"
         error={errors.field}
-        placeholder="Data engineering"
       />
+      {draft.field === "other" && (
+        <Input
+          id={fieldId("field_other")}
+          label="Your field"
+          hint="In a few words, like “Robotics” or “Embedded systems”."
+          value={draft.fieldOther}
+          onChange={(fieldOther) => update((d) => ({ ...d, fieldOther }))}
+          error={errors.field_other}
+          placeholder="Robotics"
+        />
+      )}
     </div>
   );
 }
@@ -244,11 +261,11 @@ export function WhereFields({ draft, update, errors }: FieldsProps) {
 
 // ---- Dealbreakers ----------------------------------------------------------------------
 
-const RULE_HELP: Record<RuleKind, string> = {
+const RULE_HELP: Record<DraftKind, string> = {
   work_eligibility: "Hide jobs that can’t be done from this country.",
   location: "Hide jobs that aren’t in one of these places.",
   workplace: "Hide jobs that aren’t one of these.",
-  min_salary_usd: "Hide jobs that pay less, comparing the top of the posted range in US dollars a year.",
+  min_salary: "Hide jobs that pay less, comparing the top of the posted range with your minimum.",
   seniority: "Hide jobs at other levels.",
   employment_type: "Hide other kinds of employment.",
   posted_within_days: "Hide postings older than this.",
@@ -274,7 +291,7 @@ function companyFromText(text: string): { value: string } | { error: string } {
 }
 
 /** What a rule starts with when it's turned on, taken from the answers so far. */
-function seeded(kind: RuleKind, draft: ProfileDraft): Partial<RuleDrafts[RuleKind]> {
+function seeded(kind: DraftKind, draft: ProfileDraft): Partial<RuleDrafts[DraftKind]> {
   const r = draft.rules;
   switch (kind) {
     case "work_eligibility":
@@ -283,8 +300,8 @@ function seeded(kind: RuleKind, draft: ProfileDraft): Partial<RuleDrafts[RuleKin
       return r.workplace.allowed.length ? {} : { allowed: [...draft.workplace] };
     case "seniority":
       return r.seniority.allowed.length ? {} : { allowed: [...draft.levels] };
-    case "min_salary_usd":
-      return r.min_salary_usd.amount.trim() ? {} : { currency: defaultSalaryCurrency(draft.countries) };
+    case "min_salary":
+      return r.min_salary.amount.trim() || r.min_salary.other ? {} : { currency: defaultSalaryCurrency(draft.countries) };
     default:
       return {};
   }
@@ -295,40 +312,38 @@ const CURRENCY_OPTIONS: { value: SalaryCurrency; label: string }[] = [
   { value: "USD", label: "US dollars a year" },
 ];
 
-const RATE_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(
-  new Date(`${INR_PER_USD.asOf}T00:00:00Z`),
-);
-
 function SalaryValue({
   rule,
   onChange,
   error,
 }: {
-  rule: RuleDrafts["min_salary_usd"];
-  onChange: (patch: Partial<RuleDrafts["min_salary_usd"]>) => void;
+  rule: RuleDrafts["min_salary"];
+  onChange: (patch: Partial<RuleDrafts["min_salary"]>) => void;
   error?: string;
 }) {
-  const id = fieldId("min_salary_usd");
-  const usd = salaryUsd(rule);
+  const id = fieldId("min_salary");
+  const rates = useFxRates();
+  const usdPerInr = rates?.usd_per_unit.INR ?? null;
+  const usd = usdPerInr === null ? null : salaryUsd(rule, usdPerInr);
   const inr = rule.currency === "INR";
 
-  // Switching currency converts what was typed, so nothing has to be re-entered.
+  // Switching currency converts what was typed (once the rates have loaded), so nothing
+  // has to be re-entered.
   function setCurrency(currency: SalaryCurrency) {
     if (currency === rule.currency) return;
     const amount = salaryAmount(rule);
-    if (amount === null) return onChange({ currency });
+    if (amount === null || usdPerInr === null) return onChange({ currency });
     const converted =
-      currency === "USD"
-        ? String(usd)
-        : String(Math.round(((amount * INR_PER_USD.rate) / LAKH) * 100) / 100);
+      currency === "USD" ? String(usd) : String(Math.round((amount / usdPerInr / LAKH) * 100) / 100);
     onChange({ currency, amount: converted });
   }
 
+  const other = rule.other && rule.amount.trim() === "" ? rule.other : null;
   return (
     <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
       <div className="sm:w-60">
         <Select
-          id={fieldId("min_salary_usd-currency")}
+          id={fieldId("min_salary-currency")}
           label="Currency"
           value={rule.currency}
           onChange={(v) => setCurrency(v as SalaryCurrency)}
@@ -342,13 +357,18 @@ function SalaryValue({
           value={rule.amount}
           onChange={(amount) => onChange({ amount })}
           inputMode={inr ? "decimal" : "numeric"}
-          placeholder={inr ? "8" : "30000"}
+          placeholder={other ? `${other.currency} ${other.amount.toLocaleString("en-US")}` : inr ? "8" : "30000"}
+          hint={
+            other
+              ? `Saved as ${other.currency} ${other.amount.toLocaleString("en-US")} a ${other.interval ?? "year"}. Type an amount to replace it.`
+              : undefined
+          }
           error={error}
           note={
-            inr
+            inr && rates
               ? usd !== null && usd > 0 && !error
-                ? `${usdHint(usd)} · rate of ${RATE_DATE}`
-                : `Converted to US dollars at ₹${INR_PER_USD.rate}, the rate of ${RATE_DATE}`
+                ? `${usdHint(usd)} · rate of ${rateDate(rates)}`
+                : `Compared in US dollars at the rate of ${rateDate(rates)}`
               : undefined
           }
           className="max-w-64"
@@ -405,8 +425,8 @@ function RuleValue({ kind, draft, setRule, error }: RuleProps) {
           error={error}
         />
       );
-    case "min_salary_usd":
-      return <SalaryValue rule={r.min_salary_usd} onChange={(patch) => setRule(kind, patch)} error={error} />;
+    case "min_salary":
+      return <SalaryValue rule={r.min_salary} onChange={(patch) => setRule(kind, patch)} error={error} />;
     case "seniority":
       return (
         <CheckboxGroup
@@ -489,9 +509,9 @@ function RuleValue({ kind, draft, setRule, error }: RuleProps) {
 }
 
 type RuleProps = {
-  kind: RuleKind;
+  kind: DraftKind;
   draft: ProfileDraft;
-  setRule: <K extends RuleKind>(kind: K, patch: Partial<RuleDrafts[K]>) => void;
+  setRule: <K extends DraftKind>(kind: K, patch: Partial<RuleDrafts[K]>) => void;
   error?: string;
 };
 
@@ -528,7 +548,7 @@ function RuleControl({ kind, draft, setRule, error }: RuleProps) {
 }
 
 /** The four dealbreakers most people need, shown first in onboarding. */
-export const PRIMARY_RULES: readonly RuleKind[] = ["work_eligibility", "location", "workplace", "min_salary_usd"];
+export const PRIMARY_RULES: readonly DraftKind[] = ["work_eligibility", "location", "workplace", "min_salary"];
 
 /**
  * Which dealbreakers sit above "More", and which below, for a draft as it was when the
@@ -538,14 +558,14 @@ export const PRIMARY_RULES: readonly RuleKind[] = ["work_eligibility", "location
 export function dealbreakerOrder(
   draft: ProfileDraft,
   variant: "onboarding" | "profile" = "onboarding",
-): { shown: RuleKind[]; more: RuleKind[] } {
+): { shown: DraftKind[]; more: DraftKind[] } {
   const on = RULE_KINDS.filter((k) => draft.rules[k].on);
   const top = variant === "profile" && on.length > 0 ? on : PRIMARY_RULES;
   return { shown: RULE_KINDS.filter((k) => top.includes(k)), more: RULE_KINDS.filter((k) => !top.includes(k)) };
 }
 
 export function DealbreakerFields({ draft, update, errors, variant = "onboarding", reveal }: FieldsProps) {
-  const setRule = <K extends RuleKind>(kind: K, patch: Partial<RuleDrafts[K]>) =>
+  const setRule = <K extends DraftKind>(kind: K, patch: Partial<RuleDrafts[K]>) =>
     update((d) => ({ ...d, rules: { ...d.rules, [kind]: { ...d.rules[kind], ...patch } } }));
   // Fixed when the list first renders, so a rule never jumps between the two lists while
   // it is being switched on or off.
@@ -604,11 +624,12 @@ export function DealbreakerFields({ draft, update, errors, variant = "onboarding
   );
 }
 
-const FIELD_LABELS: Record<string, string> = {
+const ERROR_LABELS: Record<string, string> = {
   skills: "Your skills",
   levels: "Levels you’d take",
   years: "Years of experience",
   field: "Field",
+  field_other: "Your field",
   countries: "Countries you’d work in",
   preferred_workplace: "Ways of working you’d like",
   ...RULE_TITLES,
@@ -618,5 +639,5 @@ const FIELD_LABELS: Record<string, string> = {
 export function summaryItems(errors: Errors, order: readonly string[]) {
   return order
     .filter((name) => errors[name])
-    .map((name) => ({ id: fieldId(name), label: FIELD_LABELS[name] ?? name, message: errors[name]! }));
+    .map((name) => ({ id: fieldId(name), label: ERROR_LABELS[name] ?? name, message: errors[name]! }));
 }

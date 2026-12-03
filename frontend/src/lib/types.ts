@@ -19,19 +19,10 @@ export type DealbreakerRule = NonNullable<Schemas["SearchRequest"]["rules"]>[num
 export type RuleKind = DealbreakerRule["kind"];
 
 /**
- * Job fields the card can show that `JobSummary` does not return yet. The database has
- * most of them (or will after Phase 4); 5c adds them to the API. Every field is optional:
- * a card shows a part only when its field is present, and never guesses.
+ * Card parts the API has no source for yet (5c added the rest to `JobSummary`). Optional:
+ * a card shows a part only when it is present, and never guesses. Only test data sets them.
  */
 export type JobExtras = {
-  description?: string;
-  description_quality?: "full" | "snippet";
-  eligibility_scope?: "worldwide" | "listed" | "unknown";
-  work_countries?: string[];
-  poster_type?: "employer" | "staffing_agency";
-  engagement_type?: "employee" | "contract" | "gig";
-  /** Sources the same posting was seen at, this one included. */
-  source_count?: number;
   /** Earlier postings of the same role fingerprint. */
   repost_count?: number;
   logo_url?: string | null;
@@ -49,7 +40,7 @@ export type DailyMatches = {
 export const DISMISS_REASONS = ["wrong_level", "location", "salary", "company", "other"] as const;
 export type DismissReason = (typeof DISMISS_REASONS)[number];
 
-/** Shaped like the `job_feedback` row the personalisation API will take (5c). */
+/** A saved / not-for-me mark: the API's `JobFeedbackItem` (GET/POST /api/v1/feedback). */
 export type JobFeedback = {
   job_id: string;
   action: "saved" | "dismissed";

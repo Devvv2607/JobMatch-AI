@@ -7,7 +7,10 @@ import { expectNoAxeViolations } from "@/test/axe";
 
 import { MatchesScreen } from "./matches-screen";
 
-vi.mock("@/lib/auth", () => ({ useAuth: () => ({ state: { status: "signed-out" } }) }));
+vi.mock("@/lib/auth", () => {
+  const value = { state: { status: "signed-out" } };
+  return { useAuth: () => value, useAuthOptional: () => null };
+});
 
 function renderScenario(scenario: Scenario) {
   return render(<MatchesScreen source={new FixtureSource(scenario, 0)} scenario={scenario} />);

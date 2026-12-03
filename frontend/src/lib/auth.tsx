@@ -141,6 +141,11 @@ async function authenticate(
   return data;
 }
 
+/** The auth context, or null outside the provider (single-screen tests render without it). */
+export function useAuthOptional(): AuthContextValue | null {
+  return useContext(AuthContext);
+}
+
 export function useAuth(): AuthContextValue {
   const value = useContext(AuthContext);
   if (!value) throw new Error("useAuth must be used inside AuthProvider");

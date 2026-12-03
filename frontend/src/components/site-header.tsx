@@ -1,4 +1,9 @@
+"use client";
+
 import Link from "next/link";
+import { useState } from "react";
+
+import { useAuthOptional } from "@/lib/auth";
 
 type Page = "matches" | "profile";
 
@@ -7,8 +12,11 @@ const LINKS: { page: Page; href: string; label: string }[] = [
   { page: "profile", href: "/profile", label: "Profile" },
 ];
 
-/** The skip link and the top bar, shared by every signed-in screen. */
-export function SiteHeader({ current, skipLabel, nav = true }: { current?: Page; skipLabel: string; nav?: boolean }) {
+/**
+ * The skip link and the one top bar every screen uses: JobMatch · Matches · Profile, and
+ * on the right the account (email and Sign out) when signed in, or Sign in.
+ */
+export function SiteHeader({ current, skipLabel }: { current?: Page; skipLabel: string }) {
   return (
     <>
       <a
@@ -19,10 +27,10 @@ export function SiteHeader({ current, skipLabel, nav = true }: { current?: Page;
       </a>
       <header className="border-b border-rule">
         <div className="mx-auto flex h-14 w-full max-w-4xl items-center justify-between gap-4 px-4 sm:px-6">
-          <Link href="/" className="font-serif text-lg">
-            JobMatch
-          </Link>
-          {nav && (
+          <div className="flex min-w-0 items-center gap-6">
+            <Link href="/" className="font-serif text-lg">
+              JobMatch
+            </Link>
             <nav aria-label="Main">
               <ul className="flex gap-5 text-sm">
                 {LINKS.map((link) => (
@@ -40,9 +48,45 @@ export function SiteHeader({ current, skipLabel, nav = true }: { current?: Page;
                 ))}
               </ul>
             </nav>
-          )}
+          </div>
+          <Account />
         </div>
       </header>
     </>
+  );
+}
+
+function Account() {
+  const auth = useAuthOptional();
+  const [signingOut, setSigningOut] = useState(false);
+  if (!auth || auth.state.status === "loading") return <span aria-hidden="true" className="min-h-11" />;
+  if (auth.state.status === "signed-out")
+    return (
+      <Link href="/login" className="inline-flex min-h-11 items-center text-sm hover:underline">
+        Sign in
+      </Link>
+    );
+  const { logout } = auth;
+  return (
+    <div className="flex min-w-0 items-center gap-4">
+      <span className="hidden truncate text-sm text-muted sm:inline" title={auth.state.user.email}>
+        {auth.state.user.email}
+      </span>
+      <button
+        type="button"
+        onClick={async () => {
+          setSigningOut(true);
+          try {
+            await logout();
+          } finally {
+            setSigningOut(false);
+          }
+        }}
+        disabled={signingOut}
+        className="inline-flex min-h-11 shrink-0 items-center text-sm text-accent underline decoration-rule underline-offset-4 hover:decoration-accent disabled:opacity-60"
+      >
+        {signingOut ? "Signing out…" : "Sign out"}
+      </button>
+    </div>
   );
 }

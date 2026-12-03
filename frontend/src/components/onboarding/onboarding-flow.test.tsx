@@ -1,8 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { PROFILE_KEY, readProfile } from "@/lib/profile/store";
+import { loadFxRates } from "@/lib/fx";
+import { PROFILE_KEY, readBrowserProfile as readProfile } from "@/lib/profile/store";
 import { expectNoAxeViolations } from "@/test/axe";
 import { expectFitsNarrowScreen } from "@/test/narrow";
 import { router } from "@/test/router";
@@ -58,7 +59,7 @@ describe("Onboarding", () => {
     await user.click(screen.getByRole("checkbox", { name: "Junior" }));
     await user.click(screen.getByRole("checkbox", { name: "Mid-level" }));
     await user.type(screen.getByRole("textbox", { name: "Years of experience" }), "2.5");
-    await user.type(screen.getByRole("textbox", { name: "Field" }), "Data engineering");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Field" }), "data");
     await user.click(next());
 
     expect(heading()).toHaveTextContent("Where and how you work");
@@ -73,8 +74,9 @@ describe("Onboarding", () => {
     expect(screen.getByRole("combobox", { name: "Currency" })).toHaveValue("INR");
     const amount = screen.getByRole("textbox", { name: "At least" });
     await user.type(amount, "8");
-    // The conversion sits under the field and is part of its description; no "LPA" suffix.
-    expect(screen.getByText("≈ $8,517/yr · rate of 16 Nov 2026")).toBeInTheDocument();
+    // The conversion, at the backend's rate, sits under the field and is part of its
+    // description; no "LPA" suffix.
+    expect(await screen.findByText("≈ $8,517/yr · rate of 16 Nov 2026")).toBeInTheDocument();
     expect(amount).toHaveAccessibleDescription(/≈ \$8,517\/yr · rate of 16 Nov 2026/);
     expect(screen.queryByText("LPA")).toBeNull();
     const strict = screen.getAllByRole("switch", { name: "Strict" })[1]!;
@@ -85,15 +87,17 @@ describe("Onboarding", () => {
     expect(router.push).toHaveBeenCalledWith("/matches");
     const out = stored();
     expect(out.profile).toEqual({
+      field: { id: "data", other: null },
       skills: ["PostgreSQL", "Kubernetes", "Python"],
       years_experience: 2.5,
       preferences: { workplace: ["remote"], countries: ["IN"], seniority: ["junior", "mid"] },
     });
-    expect(out.query).toBe("Data engineering");
+    // Stored in the currency typed: 8 LPA is ₹800,000 a year. The server converts.
     expect(out.rules).toEqual([
       { kind: "work_eligibility", country: "IN", strict: false },
-      { kind: "min_salary_usd", amount: 8517, strict: true },
+      { kind: "min_salary", amount: 800_000, currency: "INR", interval: "year", strict: true },
     ]);
+    expect(check(out, schemaFor("StoredProfile"))).toEqual([]);
     expect(check(out.profile, schemaFor("SearchProfile"))).toEqual([]);
     for (const rule of out.rules) expect(check(rule, rulesItemSchema())).toEqual([]);
   });
@@ -107,13 +111,18 @@ describe("Onboarding", () => {
     expect(currency).toHaveValue("USD");
     await user.type(screen.getByRole("textbox", { name: "At least" }), "40000");
     expect(screen.queryByText(/≈ \$/)).toBeNull();
+    // Converting needs the backend's rates (GET /api/v1/fx): let them arrive first. At the
+    // exact rate, $40,000 is ₹37.57 lakhs, which is $39,999 (lakhs keep two decimals).
+    await act(() => loadFxRates());
     await user.selectOptions(currency, "INR");
+    expect(await screen.findByText("≈ $39,999/yr · rate of 16 Nov 2026")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "At least" })).toHaveValue("37.57");
-    expect(screen.getByText("≈ $39,998/yr · rate of 16 Nov 2026")).toBeInTheDocument();
     await user.selectOptions(currency, "USD");
-    expect(screen.getByRole("textbox", { name: "At least" })).toHaveValue("39998");
+    expect(screen.getByRole("textbox", { name: "At least" })).toHaveValue("39999");
     await user.click(screen.getByRole("button", { name: "Finish" }));
-    expect(stored().rules).toEqual([{ kind: "min_salary_usd", amount: 39998, strict: false }]);
+    expect(stored().rules).toEqual([
+      { kind: "min_salary", amount: 39999, currency: "USD", interval: "year", strict: false },
+    ]);
   });
 
   it("offers strict only where it changes something", async () => {
@@ -268,8 +277,8 @@ describe("Onboarding", () => {
     expect(stored()).toMatchObject({
       profile: { skills: [], years_experience: null, preferences: { workplace: [], countries: [], seniority: [] } },
       rules: [],
-      query: null,
     });
+    expect(stored().profile.field).toBeNull();
   });
 
   it("Next asks for the step's minimum, in words, and moves focus to it", async () => {
@@ -354,10 +363,15 @@ describe("Onboarding", () => {
 
   it("works from the keyboard alone", async () => {
     const { user } = setup();
-    // Skip link, logo, resume input, then Skip, then Next.
+    // Skip link, the header (JobMatch, Matches, Profile), resume input, then Skip, then Next.
     await user.tab();
     expect(screen.getByRole("link", { name: "Skip to the form" })).toHaveFocus();
     await user.tab();
+    expect(screen.getByRole("link", { name: "JobMatch" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Matches" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Profile" })).toHaveFocus();
     await user.tab();
     expect(screen.getByLabelText("Resume")).toHaveFocus();
     await user.tab();

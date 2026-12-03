@@ -85,6 +85,50 @@
         "title": "Credentials",
         "type": "object"
       },
+      "DeletionReport": {
+        "description": "What \"Delete my data\" removed, so the page can say so.",
+        "properties": {
+          "account_deleted": {
+            "title": "Account Deleted",
+            "type": "boolean"
+          },
+          "cached_items": {
+            "description": "Cached searches, quotas and counters removed",
+            "title": "Cached Items",
+            "type": "integer"
+          },
+          "feedback": {
+            "description": "Saved / not-for-me marks removed",
+            "title": "Feedback",
+            "type": "integer"
+          },
+          "other_rows": {
+            "description": "Rows of any other kind removed",
+            "title": "Other Rows",
+            "type": "integer"
+          },
+          "profile": {
+            "description": "Stored profiles removed (0 or 1)",
+            "title": "Profile",
+            "type": "integer"
+          },
+          "tasks": {
+            "description": "Background task records removed",
+            "title": "Tasks",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profile",
+          "feedback",
+          "tasks",
+          "other_rows",
+          "cached_items",
+          "account_deleted"
+        ],
+        "title": "DeletionReport",
+        "type": "object"
+      },
       "EmploymentTypeRule": {
         "additionalProperties": false,
         "properties": {
@@ -381,7 +425,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Omitted: the stored profile, with its dealbreakers unless `rules` is given"
           },
           "rules": {
             "items": {
@@ -393,6 +438,7 @@
                   "exclude_industries": "#/components/schemas/ExcludeIndustries",
                   "exclude_staffing_agencies": "#/components/schemas/ExcludeStaffingAgencies",
                   "location": "#/components/schemas/LocationRule",
+                  "min_salary": "#/components/schemas/MinSalaryNative",
                   "min_salary_usd": "#/components/schemas/MinSalary",
                   "posted_within_days": "#/components/schemas/PostedWithinDays",
                   "seniority": "#/components/schemas/SeniorityRule",
@@ -414,6 +460,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/MinSalary"
+                },
+                {
+                  "$ref": "#/components/schemas/MinSalaryNative"
                 },
                 {
                   "$ref": "#/components/schemas/SeniorityRule"
@@ -509,6 +558,60 @@
         "title": "ExplanationSentence",
         "type": "object"
       },
+      "FeedbackImport": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobFeedbackItem"
+            },
+            "maxItems": 500,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "FeedbackImport",
+        "type": "object"
+      },
+      "FieldChoice": {
+        "additionalProperties": false,
+        "description": "The candidate's field: one of the eval taxonomy's five, or `other` with text.",
+        "properties": {
+          "id": {
+            "enum": [
+              "ml_ai",
+              "data",
+              "backend",
+              "full_stack",
+              "product_analyst",
+              "other"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "other": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required when id is `other`, else null",
+            "title": "Other"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "FieldChoice",
+        "type": "object"
+      },
       "FreshnessOut": {
         "properties": {
           "last_run": {
@@ -533,6 +636,47 @@
           "last_run"
         ],
         "title": "FreshnessOut",
+        "type": "object"
+      },
+      "FxRates": {
+        "properties": {
+          "as_of": {
+            "description": "The date the rates were published",
+            "title": "As Of",
+            "type": "string"
+          },
+          "intervals": {
+            "description": "What `min_salary.interval` accepts",
+            "items": {
+              "enum": [
+                "year",
+                "month"
+              ],
+              "type": "string"
+            },
+            "title": "Intervals",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "usd_per_unit": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "US dollars per one unit, by ISO code",
+            "title": "Usd Per Unit",
+            "type": "object"
+          }
+        },
+        "required": [
+          "as_of",
+          "source",
+          "usd_per_unit",
+          "intervals"
+        ],
+        "title": "FxRates",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -586,6 +730,68 @@
         "title": "IngestState",
         "type": "object"
       },
+      "JobFeedbackItem": {
+        "additionalProperties": false,
+        "description": "A saved / not-for-me mark. Shaped like the 5a browser record.",
+        "properties": {
+          "action": {
+            "enum": [
+              "saved",
+              "dismissed"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "created_at": {
+            "description": "When the user made the mark; newest wins",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "wrong_level",
+                  "location",
+                  "salary",
+                  "company",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "job_id",
+          "action",
+          "created_at"
+        ],
+        "title": "JobFeedbackItem",
+        "type": "object"
+      },
       "JobSummary": {
         "properties": {
           "age_note": {
@@ -604,8 +810,51 @@
             "title": "Company",
             "type": "string"
           },
+          "description": {
+            "default": "",
+            "description": "The posting text without company boilerplate, plain text, at most 6,000 characters (see `description_truncated`)",
+            "title": "Description",
+            "type": "string"
+          },
+          "description_quality": {
+            "default": "full",
+            "description": "`snippet`: the source gives only a short excerpt",
+            "enum": [
+              "full",
+              "snippet"
+            ],
+            "title": "Description Quality",
+            "type": "string"
+          },
+          "description_truncated": {
+            "default": false,
+            "title": "Description Truncated",
+            "type": "boolean"
+          },
+          "eligibility_scope": {
+            "default": "unknown",
+            "enum": [
+              "worldwide",
+              "listed",
+              "unknown"
+            ],
+            "title": "Eligibility Scope",
+            "type": "string"
+          },
           "employment_type": {
             "title": "Employment Type",
+            "type": "string"
+          },
+          "engagement_type": {
+            "default": "full_time",
+            "enum": [
+              "full_time",
+              "part_time",
+              "contract",
+              "internship",
+              "freelance_gig"
+            ],
+            "title": "Engagement Type",
             "type": "string"
           },
           "first_seen_at": {
@@ -645,12 +894,33 @@
             "description": "The date the posting gives",
             "title": "Posted At"
           },
+          "poster_type": {
+            "default": "employer",
+            "enum": [
+              "employer",
+              "staffing_agency"
+            ],
+            "title": "Poster Type",
+            "type": "string"
+          },
           "remote_policy": {
             "title": "Remote Policy",
             "type": "string"
           },
           "salary": {
             "$ref": "#/components/schemas/Salary"
+          },
+          "salary_refusal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why salary-looking text in the posting was not read as a salary",
+            "title": "Salary Refusal"
           },
           "seniority": {
             "title": "Seniority",
@@ -666,6 +936,13 @@
           "source": {
             "title": "Source",
             "type": "string"
+          },
+          "source_count": {
+            "default": 1,
+            "description": "Sources the same posting was seen at, this one included",
+            "minimum": 1.0,
+            "title": "Source Count",
+            "type": "integer"
           },
           "source_url": {
             "title": "Source Url",
@@ -684,6 +961,14 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "work_countries": {
+            "description": "ISO codes the job (or a duplicate merged into it) can be done from",
+            "items": {
+              "type": "string"
+            },
+            "title": "Work Countries",
+            "type": "array"
           }
         },
         "required": [
@@ -820,7 +1105,7 @@
       },
       "MinSalary": {
         "additionalProperties": false,
-        "description": "Annual salary in USD (converted with the dated FX table). The top of the posted\nrange is compared, so a range that reaches the minimum passes.",
+        "description": "Annual salary in USD (converted with the dated FX table). The top of the posted\nrange is compared, so a range that reaches the minimum passes. Kept for the eval\nharness and older clients; `min_salary` takes the user's own currency.",
         "properties": {
           "amount": {
             "exclusiveMinimum": 0.0,
@@ -844,6 +1129,52 @@
           "amount"
         ],
         "title": "MinSalary",
+        "type": "object"
+      },
+      "MinSalaryNative": {
+        "additionalProperties": false,
+        "description": "A minimum salary in the user's own currency, per year or per month. Converted to\nannual USD with the same dated table that converts posting salaries\n(app/ingest/data/fx_rates.yaml, the single source of rates), then compared like\n`min_salary_usd`.",
+        "properties": {
+          "amount": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000000.0,
+            "title": "Amount",
+            "type": "number"
+          },
+          "currency": {
+            "description": "ISO 4217, from GET /fx",
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Currency",
+            "type": "string"
+          },
+          "interval": {
+            "default": "year",
+            "enum": [
+              "year",
+              "month"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "kind": {
+            "const": "min_salary",
+            "default": "min_salary",
+            "title": "Kind",
+            "type": "string"
+          },
+          "strict": {
+            "default": false,
+            "description": "Rule out jobs this rule cannot evaluate, instead of keeping and flagging.",
+            "title": "Strict",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "title": "MinSalaryNative",
         "type": "object"
       },
       "PoolSummary": {
@@ -1279,8 +1610,18 @@
       },
       "SearchProfile": {
         "additionalProperties": false,
-        "description": "What the candidate brings. Until resume parsing exists (Phase 5) it is sent with\nthe request; then it will be read from the stored profile.",
+        "description": "What the candidate brings. Sent with the request, or read from the signed-in\nuser's stored profile when the request has none (POST /search).",
         "properties": {
+          "field": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FieldChoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "preferences": {
             "$ref": "#/components/schemas/Preferences"
           },
@@ -1327,7 +1668,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Omitted: the signed-in user's stored profile (PUT /profile) is used, with its dealbreakers unless `rules` is given."
           },
           "query": {
             "anyOf": [
@@ -1339,7 +1681,7 @@
                 "type": "null"
               }
             ],
-            "description": "What to look for. Optional when the profile lists skills.",
+            "description": "What to look for. Optional when the profile has a field or skills.",
             "title": "Query"
           },
           "rules": {
@@ -1352,6 +1694,7 @@
                   "exclude_industries": "#/components/schemas/ExcludeIndustries",
                   "exclude_staffing_agencies": "#/components/schemas/ExcludeStaffingAgencies",
                   "location": "#/components/schemas/LocationRule",
+                  "min_salary": "#/components/schemas/MinSalaryNative",
                   "min_salary_usd": "#/components/schemas/MinSalary",
                   "posted_within_days": "#/components/schemas/PostedWithinDays",
                   "seniority": "#/components/schemas/SeniorityRule",
@@ -1373,6 +1716,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/MinSalary"
+                },
+                {
+                  "$ref": "#/components/schemas/MinSalaryNative"
                 },
                 {
                   "$ref": "#/components/schemas/SeniorityRule"
@@ -1696,6 +2042,98 @@
           }
         },
         "title": "StartupBacked",
+        "type": "object"
+      },
+      "StoredProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/SearchProfile"
+          },
+          "rules": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "employment_type": "#/components/schemas/EmploymentTypeRule",
+                  "exclude_companies": "#/components/schemas/ExcludeCompanies",
+                  "exclude_freelance_gigs": "#/components/schemas/ExcludeFreelanceGigs",
+                  "exclude_industries": "#/components/schemas/ExcludeIndustries",
+                  "exclude_staffing_agencies": "#/components/schemas/ExcludeStaffingAgencies",
+                  "location": "#/components/schemas/LocationRule",
+                  "min_salary": "#/components/schemas/MinSalaryNative",
+                  "min_salary_usd": "#/components/schemas/MinSalary",
+                  "posted_within_days": "#/components/schemas/PostedWithinDays",
+                  "seniority": "#/components/schemas/SeniorityRule",
+                  "startup_backed": "#/components/schemas/StartupBacked",
+                  "work_eligibility": "#/components/schemas/WorkEligibility",
+                  "workplace": "#/components/schemas/WorkplaceRule"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/WorkEligibility"
+                },
+                {
+                  "$ref": "#/components/schemas/LocationRule"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkplaceRule"
+                },
+                {
+                  "$ref": "#/components/schemas/MinSalary"
+                },
+                {
+                  "$ref": "#/components/schemas/MinSalaryNative"
+                },
+                {
+                  "$ref": "#/components/schemas/SeniorityRule"
+                },
+                {
+                  "$ref": "#/components/schemas/EmploymentTypeRule"
+                },
+                {
+                  "$ref": "#/components/schemas/ExcludeIndustries"
+                },
+                {
+                  "$ref": "#/components/schemas/ExcludeCompanies"
+                },
+                {
+                  "$ref": "#/components/schemas/PostedWithinDays"
+                },
+                {
+                  "$ref": "#/components/schemas/StartupBacked"
+                },
+                {
+                  "$ref": "#/components/schemas/ExcludeFreelanceGigs"
+                },
+                {
+                  "$ref": "#/components/schemas/ExcludeStaffingAgencies"
+                }
+              ]
+            },
+            "maxItems": 20,
+            "title": "Rules",
+            "type": "array"
+          },
+          "updated_at": {
+            "description": "Set by the server when it saves the profile",
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "const": 2,
+            "default": 2,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profile",
+          "updated_at"
+        ],
+        "title": "StoredProfile",
         "type": "object"
       },
       "TaskOut": {
@@ -2238,6 +2676,240 @@
         ]
       }
     },
+    "/api/v1/feedback": {
+      "get": {
+        "description": "Every saved / not-for-me mark, newest first.",
+        "operationId": "get_feedback_api_v1_feedback_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JobFeedbackItem"
+                  },
+                  "title": "Response Get Feedback Api V1 Feedback Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Saving profiles is switched off (no key)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Feedback",
+        "tags": [
+          "profile"
+        ]
+      },
+      "post": {
+        "description": "Store marks (one, or a browser's whole list when it signs in). Per job the newest\n`created_at` wins, so an older mark never replaces a newer one. Returns every mark.",
+        "operationId": "post_feedback_api_v1_feedback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JobFeedbackItem"
+                  },
+                  "title": "Response Post Feedback Api V1 Feedback Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Saving profiles is switched off (no key)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Post Feedback",
+        "tags": [
+          "profile"
+        ]
+      }
+    },
+    "/api/v1/feedback/{job_id}": {
+      "delete": {
+        "description": "Remove the mark on a job (no error if there is none).",
+        "operationId": "delete_feedback_api_v1_feedback__job_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Saving profiles is switched off (no key)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Feedback",
+        "tags": [
+          "profile"
+        ]
+      }
+    },
+    "/api/v1/fx": {
+      "get": {
+        "description": "The dated rate table every salary is converted with (postings and the `min_salary`\ndealbreaker). Public: signed-out visitors enter a minimum salary too.",
+        "operationId": "fx_rates_api_v1_fx_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FxRates"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Fx Rates",
+        "tags": [
+          "fx"
+        ]
+      }
+    },
     "/api/v1/jobs/freshness": {
       "get": {
         "description": "How current the job pool is, for an \"Updated 3 hours ago\" label.",
@@ -2275,9 +2947,238 @@
         ]
       }
     },
+    "/api/v1/me": {
+      "delete": {
+        "description": "Delete the account and everything stored about it. Signs out everywhere: every\nrefresh token goes with the account. Cannot be undone.",
+        "operationId": "delete_my_account_api_v1_me_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete My Account",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/data": {
+      "delete": {
+        "description": "Delete everything stored about the user (profile, dealbreakers, saved and\nnot-for-me marks, task records, cached searches) and keep the account, so they stay\nsigned in.",
+        "operationId": "delete_my_data_api_v1_me_data_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete My Data",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/profile": {
+      "get": {
+        "description": "The stored profile and dealbreakers. 404 (`no_profile`) when there is none yet.",
+        "operationId": "get_profile_api_v1_profile_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredProfile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Saving profiles is switched off (no key)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Profile",
+        "tags": [
+          "profile"
+        ]
+      },
+      "put": {
+        "description": "Replace the stored profile (the whole document). Stored encrypted. The server sets\n`updated_at`.",
+        "operationId": "put_profile_api_v1_profile_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoredProfile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredProfile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Saving profiles is switched off (no key)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Profile",
+        "tags": [
+          "profile"
+        ]
+      }
+    },
     "/api/v1/search": {
       "post": {
-        "description": "Jobs that fit the query and profile, after the dealbreakers, each with its scores\nand a computed explanation; plus the postings the dealbreakers ruled out, and why.",
+        "description": "Jobs that fit the query and profile, after the dealbreakers, each with its scores\nand a computed explanation; plus the postings the dealbreakers ruled out, and why.\nWithout `profile`, the stored profile is used (see `SearchRequest.profile`).",
         "operationId": "search_jobs_api_v1_search_post",
         "requestBody": {
           "content": {

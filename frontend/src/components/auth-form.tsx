@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 
 import { Button } from "@/components/button";
+import { SiteHeader } from "@/components/site-header";
 import { TextField } from "@/components/text-field";
 import { ApiError, useAuth } from "@/lib/auth";
 
@@ -25,7 +26,8 @@ const COPY: Record<Mode, { title: string; lede: string; submit: string; busy: st
   },
 };
 
-export function AuthForm({ mode }: { mode: Mode }) {
+/** `notice`: a line to show above the form, e.g. after the account was deleted. */
+export function AuthForm({ mode, notice }: { mode: Mode; notice?: string }) {
   const { state, login, register } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -55,72 +57,77 @@ export function AuthForm({ mode }: { mode: Mode }) {
   const banner = error && Object.keys(error.fields).length === 0 ? error.message : null;
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-4 py-12 sm:px-0">
-      <p className="font-serif text-lg text-muted">JobMatch</p>
-      <h1 className="mt-6 font-serif text-4xl leading-tight font-medium tracking-tight sm:text-5xl">
-        {copy.title}
-      </h1>
-      <p className="mt-3 text-muted">{copy.lede}</p>
-
-      <form
-        onSubmit={onSubmit}
-        noValidate
-        aria-describedby={banner ? errorId : undefined}
-        className="mt-10 flex flex-col gap-5"
-      >
-        {banner && (
-          <p
-            id={errorId}
-            role="alert"
-            className="rounded-md border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger"
-          >
-            {banner}
+    <div className="min-h-dvh">
+      <SiteHeader skipLabel="Skip to the form" />
+      <main id="main" className="mx-auto flex w-full max-w-md flex-col px-4 py-12 sm:px-0 sm:py-20">
+        {notice && (
+          <p role="status" className="mb-6 rounded-md border border-rule bg-surface px-3 py-2 text-sm">
+            {notice}
           </p>
         )}
-        <TextField
-          label="Email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          required
-          value={email}
-          onChange={setEmail}
-          error={error?.fields.email}
-        />
-        <TextField
-          label="Password"
-          name="password"
-          type="password"
-          autoComplete={mode === "login" ? "current-password" : "new-password"}
-          required
-          minLength={mode === "register" ? 10 : undefined}
-          hint={mode === "register" ? "At least 10 characters." : undefined}
-          value={password}
-          onChange={setPassword}
-          error={error?.fields.password}
-        />
-        <Button type="submit" disabled={submitting || state.status === "loading"}>
-          {submitting ? copy.busy : copy.submit}
-        </Button>
-      </form>
+        <h1 className="font-serif text-4xl leading-tight font-medium tracking-tight sm:text-5xl">{copy.title}</h1>
+        <p className="mt-3 text-muted">{copy.lede}</p>
 
-      <p className="mt-8 text-sm text-muted">
-        {mode === "login" ? (
-          <>
-            New here?{" "}
-            <Link href="/register" className="text-accent underline underline-offset-4">
-              Create an account
-            </Link>
-          </>
-        ) : (
-          <>
-            Already have an account?{" "}
-            <Link href="/login" className="text-accent underline underline-offset-4">
-              Sign in
-            </Link>
-          </>
-        )}
-      </p>
-    </main>
+        <form
+          onSubmit={onSubmit}
+          noValidate
+          aria-describedby={banner ? errorId : undefined}
+          className="mt-10 flex flex-col gap-5"
+        >
+          {banner && (
+            <p
+              id={errorId}
+              role="alert"
+              className="rounded-md border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger"
+            >
+              {banner}
+            </p>
+          )}
+          <TextField
+            label="Email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={setEmail}
+            error={error?.fields.email}
+          />
+          <TextField
+            label="Password"
+            name="password"
+            type="password"
+            autoComplete={mode === "login" ? "current-password" : "new-password"}
+            required
+            minLength={mode === "register" ? 10 : undefined}
+            hint={mode === "register" ? "At least 10 characters." : undefined}
+            value={password}
+            onChange={setPassword}
+            error={error?.fields.password}
+          />
+          <Button type="submit" disabled={submitting || state.status === "loading"}>
+            {submitting ? copy.busy : copy.submit}
+          </Button>
+        </form>
+
+        <p className="mt-8 text-sm text-muted">
+          {mode === "login" ? (
+            <>
+              New here?{" "}
+              <Link href="/register" className="text-accent underline underline-offset-4">
+                Create an account
+              </Link>
+            </>
+          ) : (
+            <>
+              Already have an account?{" "}
+              <Link href="/login" className="text-accent underline underline-offset-4">
+                Sign in
+              </Link>
+            </>
+          )}
+        </p>
+      </main>
+    </div>
   );
 }

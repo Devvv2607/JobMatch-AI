@@ -1,10 +1,9 @@
 /**
- * The candidate's profile: the form the screens edit (`ProfileDraft`), the record kept in
- * this browser (`StoredProfile`, typed from the API schema so 5c can send it as is), the
- * conversions between them, and the validation messages.
+ * The candidate's profile: the form the screens edit (`ProfileDraft`), the stored record
+ * (`StoredProfile`, the API's schema, kept in this browser when signed out and in the
+ * account when signed in), the conversions between them, and the validation messages.
  */
 import type { components } from "../api-types";
-import { type SalaryCurrency, toUsdPerYear } from "../fx";
 import { COUNTRY_CODES } from "../generated/taxonomy";
 import { MAX_SKILLS, MAX_SKILL_LENGTH, collapse } from "../skills";
 import type { DealbreakerRule, RuleKind, SearchProfile } from "../types";
@@ -14,25 +13,46 @@ export type Workplace = NonNullable<Schemas["Preferences"]["workplace"]>[number]
 export type Seniority = NonNullable<Schemas["Preferences"]["seniority"]>[number];
 export type EmploymentType = Schemas["EmploymentTypeRule"]["allowed"][number];
 export type Backer = Schemas["StartupBacked"]["backers"][number];
+export type FieldId = Schemas["FieldChoice"]["id"];
 type RuleOf<K extends RuleKind> = Extract<DealbreakerRule, { kind: K }>;
 
 /**
- * What this browser stores. `profile` and `rules` are exactly the API's `SearchProfile`
- * and `SearchRequest.rules`; `query` is `SearchRequest.query`, where the "field" goes,
- * because the profile schema has no field of its own.
+ * The stored profile: exactly the API's `StoredProfile` (GET/PUT /api/v1/profile), so the
+ * browser copy and the account copy are the same document. Version 2 has a real `field`
+ * and a `min_salary` rule in the user's own currency.
  */
 export type StoredProfile = {
-  version: 1;
+  version: 2;
   profile: SearchProfile;
   rules: DealbreakerRule[];
-  query: string | null;
-  /**
-   * The minimum salary as the user entered it (LPA or US dollars a year), so the form can
-   * show it again. Not sent: the `min_salary_usd` rule holds the converted amount.
-   */
-  min_salary_input?: { currency: SalaryCurrency; amount: number } | null;
   updated_at: string;
 };
+
+/** The 5a browser record (version 1): the field went in `query`, and the minimum salary was
+ * a `min_salary_usd` rule plus what was typed. Read once and migrated (`migrateV1`). */
+export type StoredProfileV1 = {
+  version: 1;
+  profile: Omit<SearchProfile, "field">;
+  rules: DealbreakerRule[];
+  query: string | null;
+  min_salary_input?: { currency: "INR" | "USD"; amount: number } | null;
+  updated_at: string;
+};
+
+/** The fields the form offers (the eval taxonomy), in this order, then "Other". */
+export const FIELD_LABELS: Record<FieldId, string> = {
+  ml_ai: "Machine learning and AI",
+  data: "Data (engineering, science, analytics)",
+  backend: "Backend engineering",
+  full_stack: "Full-stack engineering",
+  product_analyst: "Product analytics",
+  other: "Other",
+};
+export const FIELD_IDS = Object.keys(FIELD_LABELS) as FieldId[];
+
+/** The minimum salary the form takes: lakhs a year for INR, US dollars a year for USD. */
+export type SalaryCurrency = "INR" | "USD";
+export const LAKH = 100_000;
 
 export const WORKPLACES: readonly Workplace[] = ["remote", "hybrid", "onsite"];
 /** The levels onboarding offers; the API accepts more (lead, staff…) for the dealbreaker. */
@@ -52,12 +72,15 @@ export const ALL_LEVELS: readonly Seniority[] = [
 export const EMPLOYMENT_TYPES: readonly EmploymentType[] = ["full_time", "part_time", "contract", "internship"];
 export const BACKERS: readonly Backer[] = ["yc", "vc"];
 
+/** The dealbreakers the form edits (every API kind but the legacy `min_salary_usd`). */
+export type DraftKind = keyof RuleDrafts;
+
 /** The order the dealbreakers appear in, on both screens. */
-export const RULE_KINDS: readonly RuleKind[] = [
+export const RULE_KINDS: readonly DraftKind[] = [
   "work_eligibility",
   "location",
   "workplace",
-  "min_salary_usd",
+  "min_salary",
   "seniority",
   "employment_type",
   "posted_within_days",
@@ -72,7 +95,7 @@ export const LIMITS = {
   skills: MAX_SKILLS,
   skillLength: MAX_SKILL_LENGTH,
   years: 60,
-  field: 100,
+  fieldOther: 100,
   countries: 20,
   industries: 50,
   companies: 200,
@@ -81,6 +104,8 @@ export const LIMITS = {
   placeLength: 100,
   days: 365,
   salary: 10_000_000,
+  /** About the same ceiling as `salary` in US dollars (₹10 crore a year). */
+  salaryLakhs: 1_000,
 } as const;
 
 /** Every dealbreaker has a draft, on or off, so turning one off keeps what was entered. */
@@ -89,8 +114,18 @@ export type RuleDrafts = {
   /** Cities, states or countries, as a posting would write them. */
   location: { on: boolean; strict: boolean; places: string[] };
   workplace: { on: boolean; strict: boolean; allowed: Workplace[] };
-  /** `amount` is in LPA for INR, US dollars a year for USD. */
-  min_salary_usd: { on: boolean; strict: boolean; amount: string; currency: SalaryCurrency };
+  /**
+   * `amount` is in LPA for INR and US dollars a year for USD, as typed. A rule stored in
+   * another currency or per month (only possible through the API) is kept as `other` and
+   * shown as is until the user changes it.
+   */
+  min_salary: {
+    on: boolean;
+    strict: boolean;
+    amount: string;
+    currency: SalaryCurrency;
+    other?: Extract<DealbreakerRule, { kind: "min_salary" }> | null;
+  };
   seniority: { on: boolean; strict: boolean; allowed: Seniority[] };
   employment_type: { on: boolean; strict: boolean; allowed: EmploymentType[] };
   exclude_industries: { on: boolean; strict: boolean; industries: string[] };
@@ -106,7 +141,9 @@ export type ProfileDraft = {
   levels: Seniority[];
   /** Kept as typed, so "2.5" and "" survive until validation. */
   years: string;
-  field: string;
+  /** "" until a field is picked; `fieldOther` is the text for "Other". */
+  field: FieldId | "";
+  fieldOther: string;
   countries: string[];
   workplace: Workplace[];
   rules: RuleDrafts;
@@ -117,7 +154,7 @@ export function emptyRules(): RuleDrafts {
     work_eligibility: { on: false, strict: false, country: "" },
     location: { on: false, strict: false, places: [] },
     workplace: { on: false, strict: false, allowed: [] },
-    min_salary_usd: { on: false, strict: false, amount: "", currency: "USD" },
+    min_salary: { on: false, strict: false, amount: "", currency: "USD" },
     seniority: { on: false, strict: false, allowed: [] },
     employment_type: { on: false, strict: false, allowed: [] },
     exclude_industries: { on: false, strict: false, industries: [] },
@@ -130,7 +167,16 @@ export function emptyRules(): RuleDrafts {
 }
 
 export function emptyDraft(): ProfileDraft {
-  return { skills: [], levels: [], years: "", field: "", countries: [], workplace: [], rules: emptyRules() };
+  return {
+    skills: [],
+    levels: [],
+    years: "",
+    field: "",
+    fieldOther: "",
+    countries: [],
+    workplace: [],
+    rules: emptyRules(),
+  };
 }
 
 function inOrder<T>(values: readonly T[], order: readonly T[]): T[] {
@@ -140,11 +186,12 @@ function inOrder<T>(values: readonly T[], order: readonly T[]): T[] {
 export function draftFromStored(stored: StoredProfile | null): ProfileDraft {
   const draft = emptyDraft();
   if (!stored) return draft;
-  const { profile, rules, query } = stored;
+  const { profile, rules } = stored;
   draft.skills = [...(profile.skills ?? [])];
   draft.levels = [...(profile.preferences?.seniority ?? [])];
   draft.years = profile.years_experience == null ? "" : String(profile.years_experience);
-  draft.field = query ?? "";
+  draft.field = profile.field?.id ?? "";
+  draft.fieldOther = profile.field?.other ?? "";
   draft.countries = [...(profile.preferences?.countries ?? [])];
   draft.workplace = [...(profile.preferences?.workplace ?? [])];
   const r = draft.rules;
@@ -163,15 +210,12 @@ export function draftFromStored(stored: StoredProfile | null): ProfileDraft {
       case "workplace":
         r.workplace = { on: true, strict: rule.strict, allowed: [...rule.allowed] };
         break;
-      case "min_salary_usd": {
-        const typed = stored.min_salary_input;
-        // Show what was typed, unless the rule was changed some other way since.
-        r.min_salary_usd =
-          typed && toUsdPerYear(typed.amount, typed.currency) === rule.amount
-            ? { on: true, strict: rule.strict, amount: String(typed.amount), currency: typed.currency }
-            : { on: true, strict: rule.strict, amount: String(rule.amount), currency: "USD" };
+      case "min_salary":
+        r.min_salary = salaryDraftFromRule(rule);
         break;
-      }
+      case "min_salary_usd":
+        r.min_salary = { on: true, strict: rule.strict, amount: String(rule.amount), currency: "USD" };
+        break;
       case "seniority":
         r.seniority = { on: true, strict: rule.strict, allowed: [...rule.allowed] };
         break;
@@ -196,7 +240,7 @@ export function draftFromStored(stored: StoredProfile | null): ProfileDraft {
 }
 
 /** The API rule for one draft, or null when it is off. Call only on a validated draft. */
-function ruleFromDraft(kind: RuleKind, rules: RuleDrafts): DealbreakerRule | null {
+function ruleFromDraft(kind: DraftKind, rules: RuleDrafts): DealbreakerRule | null {
   if (!rules[kind].on) return null;
   // Strict only means something where a posting can leave the answer out.
   const strict = STRICT_APPLIES.has(kind) && rules[kind].strict;
@@ -210,8 +254,8 @@ function ruleFromDraft(kind: RuleKind, rules: RuleDrafts): DealbreakerRule | nul
       return { kind, strict } satisfies RuleOf<typeof kind>;
     case "workplace":
       return { kind, strict, allowed: inOrder(rules.workplace.allowed, WORKPLACES) } satisfies RuleOf<typeof kind>;
-    case "min_salary_usd":
-      return { kind, strict, amount: salaryUsd(rules.min_salary_usd)! } satisfies RuleOf<typeof kind>;
+    case "min_salary":
+      return salaryRule(rules.min_salary, strict);
     case "seniority":
       return { kind, strict, allowed: inOrder(rules.seniority.allowed, ALL_LEVELS) } satisfies RuleOf<typeof kind>;
     case "employment_type":
@@ -234,10 +278,11 @@ function ruleFromDraft(kind: RuleKind, rules: RuleDrafts): DealbreakerRule | nul
 /** Call only on a draft that `validateDraft` passes. */
 export function storedFromDraft(draft: ProfileDraft, now: Date = new Date()): StoredProfile {
   const years = draft.years.trim();
-  const field = collapse(draft.field);
+  const other = collapse(draft.fieldOther);
   return {
-    version: 1,
+    version: 2,
     profile: {
+      field: draft.field === "" ? null : { id: draft.field, other: draft.field === "other" ? other : null },
       skills: [...draft.skills],
       years_experience: years === "" ? null : Number(years),
       preferences: {
@@ -247,15 +292,35 @@ export function storedFromDraft(draft: ProfileDraft, now: Date = new Date()): St
       },
     },
     rules: RULE_KINDS.map((kind) => ruleFromDraft(kind, draft.rules)).filter((r): r is DealbreakerRule => r !== null),
-    query: field || null,
-    min_salary_input: draft.rules.min_salary_usd.on
-      ? {
-          currency: draft.rules.min_salary_usd.currency,
-          amount: salaryAmount(draft.rules.min_salary_usd)!,
-        }
-      : null,
     updated_at: now.toISOString(),
   };
+}
+
+// ---- Minimum salary -------------------------------------------------------------------
+
+type SalaryRule = Extract<DealbreakerRule, { kind: "min_salary" }>;
+
+function salaryDraftFromRule(rule: SalaryRule): RuleDrafts["min_salary"] {
+  const interval = rule.interval ?? "year";
+  if (rule.currency === "INR" && interval === "year")
+    return {
+      on: true,
+      strict: rule.strict ?? false,
+      amount: String(Math.round((rule.amount / LAKH) * 100) / 100),
+      currency: "INR",
+    };
+  if (rule.currency === "USD" && interval === "year")
+    return { on: true, strict: rule.strict ?? false, amount: String(rule.amount), currency: "USD" };
+  return { on: true, strict: rule.strict ?? false, amount: "", currency: "USD", other: rule };
+}
+
+/** The API rule for a validated salary draft: rupees or dollars a year, as typed. */
+function salaryRule(draft: RuleDrafts["min_salary"], strict: boolean): SalaryRule {
+  if (draft.other && draft.amount.trim() === "") return { ...draft.other, strict };
+  const amount = salaryAmount(draft)!;
+  return draft.currency === "INR"
+    ? { kind: "min_salary", strict, amount: Math.round(amount * LAKH), currency: "INR", interval: "year" }
+    : { kind: "min_salary", strict, amount, currency: "USD", interval: "year" };
 }
 
 // ---- Validation ---------------------------------------------------------------------
@@ -267,7 +332,7 @@ export type Section = "skills" | "level" | "where" | "dealbreakers";
 
 export const SECTION_FIELDS: Record<Section, readonly string[]> = {
   skills: ["skills"],
-  level: ["levels", "years", "field"],
+  level: ["levels", "years", "field", "field_other"],
   where: ["countries", "preferred_workplace"],
   dealbreakers: RULE_KINDS,
 };
@@ -293,8 +358,10 @@ export function validateSection(section: Section, draft: ProfileDraft, required 
           errors.years = "Enter your years of experience as a number, like 3 or 1.5.";
         else if (n > LIMITS.years) errors.years = `Enter a number from 0 to ${LIMITS.years}.`;
       }
-      if (collapse(draft.field).length > LIMITS.field)
-        errors.field = `Keep your field under ${LIMITS.field} characters, like “Data engineering”.`;
+      const other = collapse(draft.fieldOther);
+      if (draft.field === "other" && !other) errors.field_other = "Describe your field in a few words, like “Robotics”.";
+      else if (draft.field === "other" && other.length > LIMITS.fieldOther)
+        errors.field_other = `Keep your field under ${LIMITS.fieldOther} characters.`;
       break;
     }
 
@@ -317,17 +384,18 @@ export function validateSection(section: Section, draft: ProfileDraft, required 
  * separators), lakhs with up to two decimals for INR. A comma in an INR amount is refused,
  * because "12,5" could mean 12.5 or 125.
  */
-export function salaryAmount(rule: RuleDrafts["min_salary_usd"]): number | null {
+export function salaryAmount(rule: RuleDrafts["min_salary"]): number | null {
   if (rule.currency === "INR" && rule.amount.includes(",")) return null;
   const v = rule.amount.trim().replace(/,/g, "");
   const pattern = rule.currency === "INR" ? /^\d+(\.\d{1,2})?$/ : /^\d+$/;
   return pattern.test(v) ? Number(v) : null;
 }
 
-/** The typed minimum in whole US dollars a year, as the API's rule takes it. */
-export function salaryUsd(rule: RuleDrafts["min_salary_usd"]): number | null {
+/** The typed minimum in whole US dollars a year, with `usdPerInr` from GET /api/v1/fx. */
+export function salaryUsd(rule: RuleDrafts["min_salary"], usdPerInr: number): number | null {
   const amount = salaryAmount(rule);
-  return amount === null ? null : toUsdPerYear(amount, rule.currency);
+  if (amount === null) return null;
+  return rule.currency === "USD" ? Math.round(amount) : Math.round(amount * LAKH * usdPerInr);
 }
 
 /** INR when the first country is India, otherwise USD. */
@@ -350,15 +418,15 @@ function validateRules(r: RuleDrafts): Errors {
   }
   if (r.workplace.on && r.workplace.allowed.length === 0)
     e.workplace = "Pick at least one kind of workplace, or turn this off.";
-  if (r.min_salary_usd.on) {
-    const inr = r.min_salary_usd.currency === "INR";
-    const usd = salaryUsd(r.min_salary_usd);
-    if (usd === null || usd <= 0)
-      e.min_salary_usd = inr
+  if (r.min_salary.on && !(r.min_salary.other && r.min_salary.amount.trim() === "")) {
+    const inr = r.min_salary.currency === "INR";
+    const amount = salaryAmount(r.min_salary);
+    if (amount === null || amount <= 0)
+      e.min_salary = inr
         ? "Enter a yearly amount in lakhs, like 8 or 12.5."
         : "Enter a yearly amount in US dollars, like 30000.";
-    else if (usd > LIMITS.salary)
-      e.min_salary_usd = inr
+    else if (amount > (inr ? LIMITS.salaryLakhs : LIMITS.salary))
+      e.min_salary = inr
         ? "That amount looks too high. Enter it in lakhs a year, like 12 for ₹12 LPA."
         : "That amount looks too high. Enter a yearly amount in US dollars.";
   }
@@ -405,6 +473,7 @@ export const STRICT_TEXT: Partial<Record<RuleKind, string>> = {
   work_eligibility: "Strict also hides jobs that don’t say where they can be done from.",
   location: "Strict also hides jobs that don’t give a location.",
   workplace: "Strict also hides jobs that don’t say whether they’re remote, hybrid or on-site.",
+  min_salary: "Strict also hides jobs that don’t list a salary.",
   min_salary_usd: "Strict also hides jobs that don’t list a salary.",
   posted_within_days: "Strict also hides jobs without a posting date.",
   exclude_industries: "Strict also hides jobs at companies whose industry we don’t know.",
@@ -417,6 +486,7 @@ export const RULE_TITLES: Record<RuleKind, string> = {
   work_eligibility: "Where I can legally work",
   location: "Places",
   workplace: "Workplace",
+  min_salary: "Minimum salary",
   min_salary_usd: "Minimum salary",
   seniority: "Level",
   employment_type: "Employment type",
@@ -471,6 +541,15 @@ function isRule(r: unknown): boolean {
       return strings(r.allowed, 1, WORKPLACES.length, WORKPLACES);
     case "min_salary_usd":
       return wholeIn(r.amount, 1, LIMITS.salary);
+    case "min_salary":
+      return (
+        typeof r.amount === "number" &&
+        r.amount > 0 &&
+        r.amount <= 1e12 &&
+        typeof r.currency === "string" &&
+        /^[A-Z]{3}$/.test(r.currency) &&
+        (r.interval === undefined || r.interval === "year" || r.interval === "month")
+      );
     case "seniority":
       return strings(r.allowed, 1, ALL_LEVELS.length, ALL_LEVELS);
     case "employment_type":
@@ -491,19 +570,20 @@ function isRule(r: unknown): boolean {
   }
 }
 
-/**
- * Whether a parsed record is a `StoredProfile` all the way down, within the API's limits.
- * Anything else counts as damaged, so no screen ever works from a half-valid record.
- */
-export function isStoredProfile(value: unknown): value is StoredProfile {
-  if (!isObject(value) || value.version !== 1) return false;
-  const { profile, rules, query, updated_at, min_salary_input } = value;
+function isSearchProfile(profile: unknown): boolean {
   if (!isObject(profile)) return false;
   if (profile.skills !== undefined && !strings(profile.skills, 0, LIMITS.skills, undefined, LIMITS.skillLength))
     return false;
   const years = profile.years_experience;
   if (years != null && !(typeof years === "number" && Number.isFinite(years) && years >= 0 && years <= LIMITS.years))
     return false;
+  const field = profile.field;
+  if (field != null) {
+    if (!isObject(field) || !FIELD_IDS.includes(field.id as FieldId)) return false;
+    const other = field.other;
+    if (field.id === "other" ? !(typeof other === "string" && other.trim() && other.length <= LIMITS.fieldOther) : other != null)
+      return false;
+  }
   const prefs = profile.preferences;
   if (prefs !== undefined) {
     if (!isObject(prefs)) return false;
@@ -511,6 +591,26 @@ export function isStoredProfile(value: unknown): value is StoredProfile {
     if (prefs.countries !== undefined && !strings(prefs.countries, 0, LIMITS.countries, COUNTRY_CODES)) return false;
     if (prefs.seniority !== undefined && !strings(prefs.seniority, 0, ALL_LEVELS.length, ALL_LEVELS)) return false;
   }
+  return true;
+}
+
+/**
+ * Whether a parsed record is a `StoredProfile` (version 2) all the way down, within the
+ * API's limits. Anything else counts as damaged, so no screen ever works from a half-valid
+ * record.
+ */
+export function isStoredProfile(value: unknown): value is StoredProfile {
+  if (!isObject(value) || value.version !== 2) return false;
+  const { profile, rules, updated_at } = value;
+  if (!isSearchProfile(profile)) return false;
+  if (!Array.isArray(rules) || rules.length > 20 || !rules.every(isRule)) return false;
+  return typeof updated_at === "string" && !Number.isNaN(Date.parse(updated_at));
+}
+
+function isStoredProfileV1(value: unknown): value is StoredProfileV1 {
+  if (!isObject(value) || value.version !== 1) return false;
+  const { profile, rules, query, updated_at, min_salary_input } = value;
+  if (!isObject(profile) || profile.field !== undefined || !isSearchProfile(profile)) return false;
   if (!Array.isArray(rules) || !rules.every(isRule)) return false;
   if (!(query === null || (typeof query === "string" && query.length <= 300))) return false;
   if (typeof updated_at !== "string" || Number.isNaN(Date.parse(updated_at))) return false;
@@ -522,7 +622,87 @@ export function isStoredProfile(value: unknown): value is StoredProfile {
   return true;
 }
 
-/** The API needs skills or a query to search with (`SearchRequest`), so a profile with neither is not enough. */
+/** "Data engineering" -> the `data` field when it names one, else "Other" with the text. */
+export function fieldFromText(text: string | null): SearchProfile["field"] {
+  const value = collapse(text ?? "").slice(0, LIMITS.fieldOther);
+  if (!value) return null;
+  const lower = value.toLowerCase();
+  const known: [FieldId, RegExp][] = [
+    ["ml_ai", /^(ml|ai|machine learning|machine learning and ai|ml\/ai|ai\/ml|ml engineering|ai engineering)$/],
+    ["data", /^(data|data engineering|data science|data analytics|data \(engineering, science, analytics\))$/],
+    ["backend", /^(backend|back-end|back end|backend engineering)$/],
+    ["full_stack", /^(full stack|full-stack|fullstack|full-stack engineering|full stack engineering)$/],
+    ["product_analyst", /^(product analyst|product analytics)$/],
+  ];
+  const hit = known.find(([, pattern]) => pattern.test(lower));
+  return hit ? { id: hit[0], other: null } : { id: "other", other: value };
+}
+
+/**
+ * A 5a browser record as version 2: `query` becomes the field (a known field by name, else
+ * "Other" with the text), and the minimum salary becomes a `min_salary` rule in the
+ * currency that was typed (LPA or US dollars a year).
+ */
+export function migrateV1(v1: StoredProfileV1): StoredProfile {
+  const rules: DealbreakerRule[] = v1.rules.map((rule) => {
+    if (rule.kind !== "min_salary_usd") return rule;
+    const typed = v1.min_salary_input;
+    if (typed?.currency === "INR")
+      return { kind: "min_salary", strict: rule.strict, amount: Math.round(typed.amount * LAKH), currency: "INR", interval: "year" };
+    return { kind: "min_salary", strict: rule.strict, amount: typed?.amount ?? rule.amount, currency: "USD", interval: "year" };
+  });
+  return {
+    version: 2,
+    profile: { ...v1.profile, field: fieldFromText(v1.query) },
+    rules,
+    updated_at: v1.updated_at,
+  };
+}
+
+/** A stored record of either version, as version 2; null when it isn't one. */
+export function readStoredProfile(value: unknown): StoredProfile | null {
+  if (isStoredProfile(value)) return value;
+  if (isStoredProfileV1(value)) return migrateV1(value);
+  return null;
+}
+
+/** Search needs a field or skills (or a query), so a profile with neither is not enough. */
 export function canSearch(stored: StoredProfile): boolean {
-  return (stored.profile.skills?.length ?? 0) > 0 || !!stored.query?.trim();
+  const field = stored.profile.field;
+  return (stored.profile.skills?.length ?? 0) > 0 || (!!field && (field.id !== "other" || !!field.other?.trim()));
+}
+
+/**
+ * A canonical string of what a person would call "the profile" (not when it was saved),
+ * with the API's defaults filled in, so a browser copy and the account's copy of the same
+ * answers compare equal. Used by the sign-in migration.
+ */
+export function profileFingerprint(stored: StoredProfile): string {
+  const { profile, rules } = stored;
+  const prefs = profile.preferences ?? {};
+  return stableJson({
+    field: profile.field ? { id: profile.field.id, other: profile.field.other ?? null } : null,
+    skills: profile.skills ?? [],
+    years: profile.years_experience ?? null,
+    workplace: prefs.workplace ?? [],
+    countries: prefs.countries ?? [],
+    seniority: prefs.seniority ?? [],
+    rules: rules.map((rule) => ({
+      ...rule,
+      strict: rule.strict ?? false,
+      ...(rule.kind === "min_salary" ? { interval: rule.interval ?? "year" } : {}),
+      ...(rule.kind === "startup_backed" ? { backers: rule.backers ?? ["yc", "vc"] } : {}),
+    })),
+  });
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (isObject(value))
+    return `{${Object.keys(value)
+      .sort()
+      .filter((k) => value[k] !== undefined)
+      .map((k) => `${JSON.stringify(k)}:${stableJson(value[k])}`)
+      .join(",")}}`;
+  return JSON.stringify(value);
 }

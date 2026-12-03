@@ -19,7 +19,7 @@ describe("test data covers the brief's edge cases", () => {
     expect(new Set(jobs.map((j) => j.id)).size).toBe(13);
   });
   it("covers each posting edge case", () => {
-    expect(extras.some((e) => e.description_quality === "snippet")).toBe(true);
+    expect(jobs.some((e) => e.description_quality === "snippet")).toBe(true);
     expect(jobs.some((j) => ageDays(j.posted_at) > 90 && ageDays(j.posted_at) < 365)).toBe(true);
     expect(jobs.some((j) => ageDays(j.posted_at) > 365)).toBe(true);
     expect(jobs.some((j) => j.salary.min == null && j.salary.max == null)).toBe(true);
@@ -27,9 +27,9 @@ describe("test data covers the brief's edge cases", () => {
     expect(jobs.some((j) => j.salary.currency === "USD" && j.remote_policy === "remote")).toBe(true);
     expect(jobs.some((j) => j.employment_type === "internship")).toBe(true);
     expect(jobs.some((j) => j.employment_type === "contract")).toBe(true);
-    expect(extras.some((e) => e.poster_type === "staffing_agency")).toBe(true);
-    expect(extras.some((e) => e.eligibility_scope === "worldwide")).toBe(true);
-    expect(extras.some((e) => (e.description?.length ?? 0) > 1000)).toBe(true);
+    expect(jobs.some((e) => e.poster_type === "staffing_agency")).toBe(true);
+    expect(jobs.some((e) => e.eligibility_scope === "worldwide")).toBe(true);
+    expect(jobs.some((e) => (e.description?.length ?? 0) > 1000)).toBe(true);
     expect(extras.some((e) => !e.logo_url)).toBe(true);
   });
   it("rules out a job for every dealbreaker kind the API has, across the default and no-agencies states", async () => {

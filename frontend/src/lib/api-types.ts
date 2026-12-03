@@ -104,6 +104,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Feedback
+         * @description Every saved / not-for-me mark, newest first.
+         */
+        get: operations["get_feedback_api_v1_feedback_get"];
+        put?: never;
+        /**
+         * Post Feedback
+         * @description Store marks (one, or a browser's whole list when it signs in). Per job the newest
+         *     `created_at` wins, so an older mark never replaces a newer one. Returns every mark.
+         */
+        post: operations["post_feedback_api_v1_feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Feedback
+         * @description Remove the mark on a job (no error if there is none).
+         */
+        delete: operations["delete_feedback_api_v1_feedback__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fx Rates
+         * @description The dated rate table every salary is converted with (postings and the `min_salary`
+         *     dealbreaker). Public: signed-out visitors enter a minimum salary too.
+         */
+        get: operations["fx_rates_api_v1_fx_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/freshness": {
         parameters: {
             query?: never;
@@ -124,6 +190,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete My Account
+         * @description Delete the account and everything stored about it. Signs out everywhere: every
+         *     refresh token goes with the account. Cannot be undone.
+         */
+        delete: operations["delete_my_account_api_v1_me_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete My Data
+         * @description Delete everything stored about the user (profile, dealbreakers, saved and
+         *     not-for-me marks, task records, cached searches) and keep the account, so they stay
+         *     signed in.
+         */
+        delete: operations["delete_my_data_api_v1_me_data_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Profile
+         * @description The stored profile and dealbreakers. 404 (`no_profile`) when there is none yet.
+         */
+        get: operations["get_profile_api_v1_profile_get"];
+        /**
+         * Put Profile
+         * @description Replace the stored profile (the whole document). Stored encrypted. The server sets
+         *     `updated_at`.
+         */
+        put: operations["put_profile_api_v1_profile_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/search": {
         parameters: {
             query?: never;
@@ -137,6 +271,7 @@ export interface paths {
          * Search Jobs
          * @description Jobs that fit the query and profile, after the dealbreakers, each with its scores
          *     and a computed explanation; plus the postings the dealbreakers ruled out, and why.
+         *     Without `profile`, the stored profile is used (see `SearchRequest.profile`).
          */
         post: operations["search_jobs_api_v1_search_post"];
         delete?: never;
@@ -261,6 +396,39 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+        };
+        /**
+         * DeletionReport
+         * @description What "Delete my data" removed, so the page can say so.
+         */
+        DeletionReport: {
+            /** Account Deleted */
+            account_deleted: boolean;
+            /**
+             * Cached Items
+             * @description Cached searches, quotas and counters removed
+             */
+            cached_items: number;
+            /**
+             * Feedback
+             * @description Saved / not-for-me marks removed
+             */
+            feedback: number;
+            /**
+             * Other Rows
+             * @description Rows of any other kind removed
+             */
+            other_rows: number;
+            /**
+             * Profile
+             * @description Stored profiles removed (0 or 1)
+             */
+            profile: number;
+            /**
+             * Tasks
+             * @description Background task records removed
+             */
+            tasks: number;
         };
         /** EmploymentTypeRule */
         EmploymentTypeRule: {
@@ -405,9 +573,10 @@ export interface components {
              * Format: uuid
              */
             job_id: string;
+            /** @description Omitted: the stored profile, with its dealbreakers unless `rules` is given */
             profile?: components["schemas"]["SearchProfile"] | null;
             /** Rules */
-            rules?: (components["schemas"]["WorkEligibility"] | components["schemas"]["LocationRule"] | components["schemas"]["WorkplaceRule"] | components["schemas"]["MinSalary"] | components["schemas"]["SeniorityRule"] | components["schemas"]["EmploymentTypeRule"] | components["schemas"]["ExcludeIndustries"] | components["schemas"]["ExcludeCompanies"] | components["schemas"]["PostedWithinDays"] | components["schemas"]["StartupBacked"] | components["schemas"]["ExcludeFreelanceGigs"] | components["schemas"]["ExcludeStaffingAgencies"])[];
+            rules?: (components["schemas"]["WorkEligibility"] | components["schemas"]["LocationRule"] | components["schemas"]["WorkplaceRule"] | components["schemas"]["MinSalary"] | components["schemas"]["MinSalaryNative"] | components["schemas"]["SeniorityRule"] | components["schemas"]["EmploymentTypeRule"] | components["schemas"]["ExcludeIndustries"] | components["schemas"]["ExcludeCompanies"] | components["schemas"]["PostedWithinDays"] | components["schemas"]["StartupBacked"] | components["schemas"]["ExcludeFreelanceGigs"] | components["schemas"]["ExcludeStaffingAgencies"])[];
         };
         /** ExplanationSentence */
         ExplanationSentence: {
@@ -430,6 +599,27 @@ export interface components {
              */
             status: "ok" | "dropped" | "unavailable";
         };
+        /** FeedbackImport */
+        FeedbackImport: {
+            /** Items */
+            items: components["schemas"]["JobFeedbackItem"][];
+        };
+        /**
+         * FieldChoice
+         * @description The candidate's field: one of the eval taxonomy's five, or `other` with text.
+         */
+        FieldChoice: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "ml_ai" | "data" | "backend" | "full_stack" | "product_analyst" | "other";
+            /**
+             * Other
+             * @description Required when id is `other`, else null
+             */
+            other?: string | null;
+        };
         /** FreshnessOut */
         FreshnessOut: {
             last_run: components["schemas"]["LastRun"];
@@ -438,6 +628,28 @@ export interface components {
              * @description When the last successful ingest finished; null if none has
              */
             updated_at: string | null;
+        };
+        /** FxRates */
+        FxRates: {
+            /**
+             * As Of
+             * @description The date the rates were published
+             */
+            as_of: string;
+            /**
+             * Intervals
+             * @description What `min_salary.interval` accepts
+             */
+            intervals: ("year" | "month")[];
+            /** Source */
+            source: string;
+            /**
+             * Usd Per Unit
+             * @description US dollars per one unit, by ISO code
+             */
+            usd_per_unit: {
+                [key: string]: number;
+            };
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -460,6 +672,32 @@ export interface components {
             /** Stale */
             stale: boolean;
         };
+        /**
+         * JobFeedbackItem
+         * @description A saved / not-for-me mark. Shaped like the 5a browser record.
+         */
+        JobFeedbackItem: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "saved" | "dismissed";
+            /**
+             * Created At
+             * Format: date-time
+             * @description When the user made the mark; newest wins
+             */
+            created_at: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Note */
+            note?: string | null;
+            /** Reason */
+            reason?: ("wrong_level" | "location" | "salary" | "company" | "other") | null;
+        };
         /** JobSummary */
         JobSummary: {
             /**
@@ -469,8 +707,38 @@ export interface components {
             age_note?: string | null;
             /** Company */
             company: string;
+            /**
+             * Description
+             * @description The posting text without company boilerplate, plain text, at most 6,000 characters (see `description_truncated`)
+             * @default
+             */
+            description: string;
+            /**
+             * Description Quality
+             * @description `snippet`: the source gives only a short excerpt
+             * @default full
+             * @enum {string}
+             */
+            description_quality: "full" | "snippet";
+            /**
+             * Description Truncated
+             * @default false
+             */
+            description_truncated: boolean;
+            /**
+             * Eligibility Scope
+             * @default unknown
+             * @enum {string}
+             */
+            eligibility_scope: "worldwide" | "listed" | "unknown";
             /** Employment Type */
             employment_type: string;
+            /**
+             * Engagement Type
+             * @default full_time
+             * @enum {string}
+             */
+            engagement_type: "full_time" | "part_time" | "contract" | "internship" | "freelance_gig";
             /**
              * First Seen At
              * Format: date-time
@@ -497,15 +765,32 @@ export interface components {
              * @description The date the posting gives
              */
             posted_at: string | null;
+            /**
+             * Poster Type
+             * @default employer
+             * @enum {string}
+             */
+            poster_type: "employer" | "staffing_agency";
             /** Remote Policy */
             remote_policy: string;
             salary: components["schemas"]["Salary"];
+            /**
+             * Salary Refusal
+             * @description Why salary-looking text in the posting was not read as a salary
+             */
+            salary_refusal?: string | null;
             /** Seniority */
             seniority: string;
             /** Skills */
             skills: string[];
             /** Source */
             source: string;
+            /**
+             * Source Count
+             * @description Sources the same posting was seen at, this one included
+             * @default 1
+             */
+            source_count: number;
             /** Source Url */
             source_url: string;
             /**
@@ -518,6 +803,11 @@ export interface components {
             status: string;
             /** Title */
             title: string;
+            /**
+             * Work Countries
+             * @description ISO codes the job (or a duplicate merged into it) can be done from
+             */
+            work_countries?: string[];
         };
         /** LastRun */
         LastRun: {
@@ -575,7 +865,8 @@ export interface components {
         /**
          * MinSalary
          * @description Annual salary in USD (converted with the dated FX table). The top of the posted
-         *     range is compared, so a range that reaches the minimum passes.
+         *     range is compared, so a range that reaches the minimum passes. Kept for the eval
+         *     harness and older clients; `min_salary` takes the user's own currency.
          */
         MinSalary: {
             /** Amount */
@@ -585,6 +876,39 @@ export interface components {
              * @enum {string}
              */
             kind: "min_salary_usd";
+            /**
+             * Strict
+             * @description Rule out jobs this rule cannot evaluate, instead of keeping and flagging.
+             * @default false
+             */
+            strict: boolean;
+        };
+        /**
+         * MinSalaryNative
+         * @description A minimum salary in the user's own currency, per year or per month. Converted to
+         *     annual USD with the same dated table that converts posting salaries
+         *     (app/ingest/data/fx_rates.yaml, the single source of rates), then compared like
+         *     `min_salary_usd`.
+         */
+        MinSalaryNative: {
+            /** Amount */
+            amount: number;
+            /**
+             * Currency
+             * @description ISO 4217, from GET /fx
+             */
+            currency: string;
+            /**
+             * Interval
+             * @default year
+             * @enum {string}
+             */
+            interval: "year" | "month";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "min_salary";
             /**
              * Strict
              * @description Rule out jobs this rule cannot evaluate, instead of keeping and flagging.
@@ -756,10 +1080,11 @@ export interface components {
         };
         /**
          * SearchProfile
-         * @description What the candidate brings. Until resume parsing exists (Phase 5) it is sent with
-         *     the request; then it will be read from the stored profile.
+         * @description What the candidate brings. Sent with the request, or read from the signed-in
+         *     user's stored profile when the request has none (POST /search).
          */
         SearchProfile: {
+            field?: components["schemas"]["FieldChoice"] | null;
             preferences?: components["schemas"]["Preferences"];
             /** Skills */
             skills?: string[];
@@ -773,14 +1098,15 @@ export interface components {
              * @default 10
              */
             limit: number;
+            /** @description Omitted: the signed-in user's stored profile (PUT /profile) is used, with its dealbreakers unless `rules` is given. */
             profile?: components["schemas"]["SearchProfile"] | null;
             /**
              * Query
-             * @description What to look for. Optional when the profile lists skills.
+             * @description What to look for. Optional when the profile has a field or skills.
              */
             query?: string | null;
             /** Rules */
-            rules?: (components["schemas"]["WorkEligibility"] | components["schemas"]["LocationRule"] | components["schemas"]["WorkplaceRule"] | components["schemas"]["MinSalary"] | components["schemas"]["SeniorityRule"] | components["schemas"]["EmploymentTypeRule"] | components["schemas"]["ExcludeIndustries"] | components["schemas"]["ExcludeCompanies"] | components["schemas"]["PostedWithinDays"] | components["schemas"]["StartupBacked"] | components["schemas"]["ExcludeFreelanceGigs"] | components["schemas"]["ExcludeStaffingAgencies"])[];
+            rules?: (components["schemas"]["WorkEligibility"] | components["schemas"]["LocationRule"] | components["schemas"]["WorkplaceRule"] | components["schemas"]["MinSalary"] | components["schemas"]["MinSalaryNative"] | components["schemas"]["SeniorityRule"] | components["schemas"]["EmploymentTypeRule"] | components["schemas"]["ExcludeIndustries"] | components["schemas"]["ExcludeCompanies"] | components["schemas"]["PostedWithinDays"] | components["schemas"]["StartupBacked"] | components["schemas"]["ExcludeFreelanceGigs"] | components["schemas"]["ExcludeStaffingAgencies"])[];
         };
         /** SearchResponse */
         SearchResponse: {
@@ -924,6 +1250,24 @@ export interface components {
              * @default false
              */
             strict: boolean;
+        };
+        /** StoredProfile */
+        StoredProfile: {
+            profile: components["schemas"]["SearchProfile"];
+            /** Rules */
+            rules?: (components["schemas"]["WorkEligibility"] | components["schemas"]["LocationRule"] | components["schemas"]["WorkplaceRule"] | components["schemas"]["MinSalary"] | components["schemas"]["MinSalaryNative"] | components["schemas"]["SeniorityRule"] | components["schemas"]["EmploymentTypeRule"] | components["schemas"]["ExcludeIndustries"] | components["schemas"]["ExcludeCompanies"] | components["schemas"]["PostedWithinDays"] | components["schemas"]["StartupBacked"] | components["schemas"]["ExcludeFreelanceGigs"] | components["schemas"]["ExcludeStaffingAgencies"])[];
+            /**
+             * Updated At
+             * Format: date-time
+             * @description Set by the server when it saves the profile
+             */
+            updated_at: string;
+            /**
+             * Version
+             * @default 2
+             * @constant
+             */
+            version: 2;
         };
         /** TaskOut */
         TaskOut: {
@@ -1266,6 +1610,189 @@ export interface operations {
             };
         };
     };
+    get_feedback_api_v1_feedback_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobFeedbackItem"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Saving profiles is switched off (no key) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    post_feedback_api_v1_feedback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobFeedbackItem"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Saving profiles is switched off (no key) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_feedback_api_v1_feedback__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Saving profiles is switched off (no key) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    fx_rates_api_v1_fx_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FxRates"];
+                };
+            };
+        };
+    };
     jobs_freshness_api_v1_jobs_freshness_get: {
         parameters: {
             query?: never;
@@ -1286,6 +1813,196 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_my_account_api_v1_me_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_my_data_api_v1_me_data_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionReport"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_profile_api_v1_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredProfile"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Saving profiles is switched off (no key) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_profile_api_v1_profile_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoredProfile"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredProfile"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Saving profiles is switched off (no key) */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -21,7 +21,12 @@ import type { ExplanationSentence, JobExtras, SearchResult } from "@/lib/types";
  * known. For a posting the API marks stale, the age is left out here: the API's own
  * `age_note` says it (see StaleNote), so the two can never disagree.
  */
-export function factsLine(postedAt: string | null, extras: JobExtras, now?: Date, stale = false): string[] {
+export function factsLine(
+  postedAt: string | null,
+  extras: JobExtras & { source_count?: number },
+  now?: Date,
+  stale = false,
+): string[] {
   const parts: string[] = [];
   const age = stale ? null : postedAge(postedAt, now);
   if (age) parts.push(age);
@@ -117,9 +122,9 @@ export function MatchCard({ result, extras = {}, sentence }: Props) {
   const prefsMet = preferences.filter((p) => p.match === true);
   const prefsGap = preferences.filter((p) => p.match !== true);
   const stale = job.stale_posting === true;
-  const facts = factsLine(job.posted_at, extras, undefined, stale);
-  const snippet = extras.description_quality === "snippet";
-  const description = extras.description?.trim();
+  const facts = factsLine(job.posted_at, { ...extras, source_count: job.source_count }, undefined, stale);
+  const snippet = job.description_quality === "snippet";
+  const description = job.description?.trim();
   const long = !!description && !snippet && description.length > 420;
 
   const meta = [
@@ -171,12 +176,12 @@ export function MatchCard({ result, extras = {}, sentence }: Props) {
         {facts.length > 0 && <p className="mt-1 text-sm text-muted">{facts.join(" · ")}</p>}
         {stale && <StaleNote note={job.age_note} />}
 
-        {(extras.poster_type === "staffing_agency" || extras.eligibility_scope === "worldwide") && (
+        {(job.poster_type === "staffing_agency" || job.eligibility_scope === "worldwide") && (
           <ul className="mt-3 flex flex-wrap gap-2 text-sm">
-            {extras.poster_type === "staffing_agency" && (
+            {job.poster_type === "staffing_agency" && (
               <li className="rounded-sm border border-rule px-2 py-0.5">Posted by a staffing agency</li>
             )}
-            {extras.eligibility_scope === "worldwide" && (
+            {job.eligibility_scope === "worldwide" && (
               <li className="rounded-sm border border-rule px-2 py-0.5">Open to applicants worldwide</li>
             )}
           </ul>
@@ -253,6 +258,9 @@ export function MatchCard({ result, extras = {}, sentence }: Props) {
               <p className="mt-1 text-sm text-muted">
                 {sourceName(job.source)} shares only this excerpt. The full posting is on the source site.
               </p>
+            )}
+            {!snippet && job.description_truncated && (!long || expanded) && (
+              <p className="mt-1 text-sm text-muted">This is the start of the posting. The rest is on the source site.</p>
             )}
             {long && (
               <button

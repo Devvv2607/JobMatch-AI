@@ -18,15 +18,22 @@ export const SCENARIOS = [
 ] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
+/** The review-state switcher is for development only: a production build ignores `?state=`. */
+export const SCENARIOS_ENABLED = process.env.NODE_ENV !== "production";
+
 export function toScenario(value: string | null): Scenario {
+  if (!SCENARIOS_ENABLED) return "default";
   return (SCENARIOS as readonly string[]).includes(value ?? "") ? (value as Scenario) : "default";
 }
 
 export type MatchesRequest = {
   profile: SearchProfile | null;
   rules: DealbreakerRule[];
-  /** `SearchRequest.query`: the field from the profile, if given. */
-  query?: string | null;
+  /**
+   * Signed in, the API searches with the account's stored profile (and its dealbreakers):
+   * nothing is sent but the limit. `profile` and `rules` are then only what the screen shows.
+   */
+  useStoredProfile?: boolean;
   accessToken?: string | null;
 };
 
@@ -123,16 +130,19 @@ function noAgencies(data: DailyMatches): DailyMatches {
   return { ...data, response: { ...data.response, results, ruled_out } };
 }
 
-/** Calls the real API. Not the default until 5c stores the profile server-side. */
+/** Calls the real API (NEXT_PUBLIC_DATA_SOURCE=api). */
 export class ApiSource implements MatchesSource {
   readonly kind = "api";
 
-  async dailyMatches({ profile, rules, query, accessToken }: MatchesRequest, signal?: AbortSignal): Promise<DailyMatches> {
+  async dailyMatches(
+    { profile, rules, useStoredProfile, accessToken }: MatchesRequest,
+    signal?: AbortSignal,
+  ): Promise<DailyMatches> {
     const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
     let result;
     try {
       result = await api.POST("/api/v1/search", {
-        body: { profile, rules, query: query ?? null, limit: 5 },
+        body: useStoredProfile ? { limit: 5 } : { profile, rules, limit: 5 },
         headers,
         signal,
       });
@@ -150,7 +160,7 @@ export class ApiSource implements MatchesSource {
       response.results.map(async ({ job }) => {
         try {
           const r = await api.POST("/api/v1/search/explanation", {
-            body: { job_id: job.id, profile, rules },
+            body: useStoredProfile ? { job_id: job.id } : { job_id: job.id, profile, rules },
             headers,
             signal,
           });
