@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.redis import redis
 from app.models import BackgroundTask, User
 from app.privacy.deletion import (
+    COUNTER_PREFIXES,
     LOGIN_TABLES,
     delete_inactive_accounts,
     delete_user_data,
@@ -137,14 +138,19 @@ async def test_delete_my_data_removes_every_user_owned_row_and_key_but_keeps_the
     report = response.json()
     assert report["profile"] == 1 and report["feedback"] == 2 and report["tasks"] == 1
     assert report["account_deleted"] is False
-    assert report["cached_items"] >= len(keys_a)
+    assert report["cached_items"] >= 1
 
     after_a = await _counts(session, _uid(a))
     for table, n in after_a.items():
         expected_kept = table in LOGIN_TABLES
         assert (n > 0) == expected_kept, (table, n)
     assert await _counts(session, _uid(b)) == before_b
-    assert [k for k in keys_a if await redis.exists(k)] == []
+    # The cached search goes; the usage counters stay, so deleting data doesn't reset
+    # the daily AI quota or the rate limits.
+    assert [k for k in keys_a if await redis.exists(k)] == [
+        k for k in keys_a if k.startswith(COUNTER_PREFIXES)
+    ]
+    assert any(k.startswith("search:") for k in keys_a)
     assert all([await redis.exists(k) for k in keys_b])
 
     # Still signed in, with nothing stored.
@@ -190,6 +196,38 @@ async def _age(session: AsyncSession, user: dict[str, Any], now: datetime, days:
         update(User).where(User.id == _uid(user)).values(last_active_at=now - timedelta(days=days))
     )
     await session.commit()
+
+
+async def test_a_sign_in_after_the_cron_picked_the_user_keeps_the_account(
+    client: httpx.AsyncClient, session: AsyncSession
+) -> None:
+    now = datetime(2027, 12, 3, 3, 20, tzinfo=UTC)
+    a, _ = await _two_filled_users(session, client)
+    cutoff = now - timedelta(days=365)
+    # Picked as inactive, then signs in before the delete runs.
+    await _age(session, a, now, 400)
+    await _age(session, a, now, 0)
+    deleted = await delete_user_data(session, redis, _uid(a), account=True, inactive_before=cutoff)
+    assert deleted.rows == {}
+    assert all(n > 0 for n in (await _counts(session, _uid(a))).values())
+
+
+async def test_deletion_still_succeeds_when_redis_is_down(
+    client: httpx.AsyncClient, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    from app.privacy import deletion
+
+    a, _ = await _two_filled_users(session, client)
+
+    async def down(*args: Any, **kwargs: Any) -> int:
+        raise RedisConnectionError("down")
+
+    monkeypatch.setattr(deletion, "delete_user_keys", down)
+    response = await client.delete("/api/v1/me/data", headers=bearer(a))
+    assert response.status_code == 200, response.text
+    assert response.json()["profile"] == 1
 
 
 # "More than 365 days": exactly 365 is kept, anything past it goes.
@@ -246,4 +284,4 @@ def test_the_cleanup_runs_daily_in_the_worker() -> None:
 
     jobs = cron_jobs(Settings(ingest_cron_enabled=False))
     assert any(job.coroutine is task for job in jobs)
-    assert Settings().inactive_account_days == 365
+    assert Settings.model_fields["inactive_account_days"].default == 365

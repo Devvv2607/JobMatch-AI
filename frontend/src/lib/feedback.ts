@@ -107,60 +107,120 @@ export async function loadAccountFeedback(): Promise<void> {
  * would refuse are dropped from the upload. True when there was nothing to move or it
  * worked.
  */
+/** The API takes at most this many marks per request (FeedbackImport). */
+export const IMPORT_CHUNK = 500;
+
 export async function migrateBrowserFeedback(): Promise<boolean> {
   const mode = currentMode();
   if (mode.kind !== "account") return false;
-  const items = Object.values(readBrowserFeedback())
+  const raw = readBrowserFeedback();
+  const items = Object.values(raw)
     .map(validFeedback)
     .filter((m): m is JobFeedback => m !== null);
-  if (items.length === 0) {
-    clearBrowserFeedback();
-    return true;
-  }
-  try {
-    const { data } = await api.POST("/api/v1/feedback", { body: { items }, headers: authHeaders() });
-    if (!data) return false;
-    clearBrowserFeedback();
-    if (sameUser(currentMode(), mode)) {
-      accountMarks = Object.fromEntries(data.map((m) => [m.job_id, m as JobFeedback]));
-      notify();
+  let latest: JobFeedback[] | null = null;
+  for (let i = 0; i < items.length; i += IMPORT_CHUNK) {
+    try {
+      const { data } = await api.POST("/api/v1/feedback", {
+        body: { items: items.slice(i, i + IMPORT_CHUNK) },
+        headers: authHeaders(),
+      });
+      if (!data) return false;
+      latest = data as JobFeedback[];
+    } catch {
+      return false;
     }
-    return true;
-  } catch {
-    return false;
   }
+  // Signed out meanwhile: the browser copy is in use again, so leave it as it is.
+  if (!sameUser(currentMode(), mode)) return false;
+  // Remove only what was there when the upload started (and the unreadable records).
+  const now = { ...readBrowserFeedback() };
+  for (const [key, mark] of Object.entries(raw)) if (now[key] === mark) delete now[key];
+  if (Object.keys(now).length === 0) clearBrowserFeedback();
+  else writeBrowser(now);
+  // The server answers with the user's whole list after each import.
+  if (latest) {
+    accountMarks = Object.fromEntries(latest.map((m) => [m.job_id, m]));
+    notify();
+  }
+  return true;
+}
+
+function forgetAccountState() {
+  accountMarks = EMPTY;
+  queues.clear();
+  confirmed.clear();
+  latestChange = new Map();
+  failedJobs = new Set();
 }
 
 export function resetAccountFeedback() {
-  accountMarks = EMPTY;
+  forgetAccountState();
   notify();
 }
 
 onModeChange((next, previous) => {
   if (sameUser(next, previous)) return;
-  accountMarks = EMPTY;
+  forgetAccountState();
   notify();
 });
 
-async function sendAccount(jobId: string, mark: JobFeedback | null, before: JobFeedback | undefined) {
-  const mode = currentMode();
-  try {
-    const { response } = mark
-      ? await api.POST("/api/v1/feedback", { body: { items: [mark] }, headers: authHeaders() })
-      : await api.DELETE("/api/v1/feedback/{job_id}", {
-          params: { path: { job_id: jobId } },
-          headers: authHeaders(),
-        });
-    if (response.ok) return;
-  } catch {
-    // fall through: put the old mark back
-  }
-  if (!sameUser(currentMode(), mode)) return;
-  const restored = { ...accountMarks };
-  if (before) restored[jobId] = before;
-  else delete restored[jobId];
-  accountMarks = restored;
+/**
+ * Per job: the requests are sent one after another (so a quick Save then Undo reaches the
+ * server in that order), and the last change the server accepted, to fall back to.
+ */
+const queues = new Map<string, Promise<void>>();
+const confirmed = new Map<string, JobFeedback | null>();
+let latestChange = new Map<string, number>();
+let changeCounter = 0;
+/** Jobs whose last change the server refused: the card says so. */
+let failedJobs: ReadonlySet<string> = new Set();
+
+function setFailed(jobId: string, failed: boolean) {
+  if (failedJobs.has(jobId) === failed) return;
+  const next = new Set(failedJobs);
+  if (failed) next.add(jobId);
+  else next.delete(jobId);
+  failedJobs = next;
   notify();
+}
+
+function sendAccount(jobId: string, mark: JobFeedback | null, before: JobFeedback | undefined) {
+  const mode = currentMode();
+  const change = ++changeCounter;
+  latestChange.set(jobId, change);
+  if (!confirmed.has(jobId)) confirmed.set(jobId, before ?? null);
+  const run = async () => {
+    let ok = false;
+    try {
+      const { response } = mark
+        ? await api.POST("/api/v1/feedback", { body: { items: [mark] }, headers: authHeaders() })
+        : await api.DELETE("/api/v1/feedback/{job_id}", {
+            params: { path: { job_id: jobId } },
+            headers: authHeaders(),
+          });
+      ok = response.ok;
+    } catch {
+      ok = false;
+    }
+    if (!sameUser(currentMode(), mode)) return;
+    if (ok) confirmed.set(jobId, mark);
+    // Only the newest change decides what the card shows; an older failure that a later
+    // change replaced is not put back over it.
+    if (latestChange.get(jobId) !== change) return;
+    setFailed(jobId, !ok);
+    if (ok) return;
+    const restored = { ...accountMarks };
+    const fallback = confirmed.get(jobId) ?? null;
+    if (fallback) restored[jobId] = fallback;
+    else delete restored[jobId];
+    accountMarks = restored;
+    notify();
+  };
+  const queued = (queues.get(jobId) ?? Promise.resolve()).then(run);
+  queues.set(jobId, queued);
+  void queued.finally(() => {
+    if (queues.get(jobId) === queued) queues.delete(jobId);
+  });
 }
 
 // ---- Either ---------------------------------------------------------------------------
@@ -201,9 +261,14 @@ function subscribe(listener: () => void) {
   };
 }
 
+const NONE: ReadonlySet<string> = new Set();
+const readFailed = () => (currentMode().kind === "account" ? failedJobs : NONE);
+
 export function useJobFeedback(jobId: string) {
   const all = useSyncExternalStore(subscribe, read, () => EMPTY);
   const current = all[jobId] ?? null;
+  /** The account refused the last change: it was undone, and the card says so. */
+  const failed = useSyncExternalStore(subscribe, readFailed, () => NONE).has(jobId);
 
   const save = useCallback(() => {
     setMark(jobId, { job_id: jobId, action: "saved", reason: null, note: null, created_at: new Date().toISOString() });
@@ -224,5 +289,5 @@ export function useJobFeedback(jobId: string) {
 
   const clear = useCallback(() => setMark(jobId, null), [jobId]);
 
-  return { current, save, dismiss, clear };
+  return { current, save, dismiss, clear, failed };
 }

@@ -134,3 +134,27 @@ async def test_a_profile_under_a_lost_key_is_reported_unreadable_not_leaked(
     assert response.status_code == 500
     assert response.json()["error"]["code"] == "stored_data_unreadable"
     assert "Python" not in response.text
+
+
+def test_production_refuses_a_missing_or_malformed_key_without_echoing_it() -> None:
+    from pydantic import SecretStr, ValidationError
+
+    from app.core.config import Settings
+
+    def production(key: str, previous: str = "") -> Settings:
+        return Settings(
+            environment="production",
+            jwt_secret="x" * 48,
+            cookie_secure=True,
+            profile_encryption_key=SecretStr(key),
+            profile_encryption_previous_keys=SecretStr(previous),
+        )
+
+    for bad in ("", "not-base64-and-not-32-bytes"):
+        with pytest.raises(ValidationError) as caught:
+            production(bad)
+        assert "not-base64" not in str(caught.value)
+    good = new_key()
+    with pytest.raises(ValidationError):
+        production(good, previous="short")
+    production(good)

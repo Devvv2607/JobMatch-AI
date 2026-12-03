@@ -241,6 +241,15 @@ class Settings(BaseSettings):
                 raise ValueError("COOKIE_SECURE must be true in production")
             if not self.profile_encryption_key.get_secret_value().strip():
                 raise ValueError("PROFILE_ENCRYPTION_KEY must be set in production")
+            # A mistyped key would start fine and then fail every profile call with 503.
+            from app.core.crypto import parse_key  # here: crypto imports this module
+
+            for key in (
+                self.profile_encryption_key.get_secret_value(),
+                *self.profile_encryption_previous_keys.get_secret_value().split(","),
+            ):
+                if key.strip():
+                    parse_key(key)  # ValueError (never echoing the key) if invalid
         return self
 
 

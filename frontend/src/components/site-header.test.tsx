@@ -117,11 +117,55 @@ describe("Saved / Not for me, signed in", () => {
     expect(window.localStorage.length).toBe(0);
   });
 
-  it("puts the mark back when the server refuses it", async () => {
+  it("puts the mark back, and says so, when the server refuses it", async () => {
     fakeApi.on("POST /api/v1/feedback", () => json({ error: { code: "internal", message: "No." } }, 500));
     const { result } = renderHook(() => useJobFeedback(JOB));
     act(() => result.current.save());
     expect(result.current.current?.action).toBe("saved");
     await waitFor(() => expect(result.current.current).toBeNull());
+    expect(result.current.failed).toBe(true);
+  });
+
+  it("sends a quick Save then Undo in that order, and ends unsaved", async () => {
+    const order: string[] = [];
+    let release!: () => void;
+    const slow = new Promise<void>((resolve) => (release = resolve));
+    fakeApi.on("POST /api/v1/feedback", async (request) => {
+      order.push("POST");
+      await slow;
+      return json(((await request.json()) as { items: unknown[] }).items);
+    });
+    fakeApi.on("DELETE /api/v1/feedback/{job_id}", () => {
+      order.push("DELETE");
+      return new Response(null, { status: 204 });
+    });
+    const { result } = renderHook(() => useJobFeedback(JOB));
+    act(() => result.current.save());
+    act(() => result.current.clear());
+    await act(async () => {});
+    // The DELETE waits for the POST to be answered.
+    expect(order).toEqual(["POST"]);
+    release();
+    await waitFor(() => expect(order).toEqual(["POST", "DELETE"]));
+    expect(result.current.current).toBeNull();
+    expect(result.current.failed).toBe(false);
+  });
+
+  it("a failed older change doesn't undo a newer one that worked", async () => {
+    let first = true;
+    fakeApi.on("POST /api/v1/feedback", async (request) => {
+      if (first) {
+        first = false;
+        return json({ error: { code: "internal", message: "No." } }, 500);
+      }
+      return json(((await request.json()) as { items: unknown[] }).items);
+    });
+    const { result } = renderHook(() => useJobFeedback(JOB));
+    act(() => result.current.save());
+    act(() => result.current.dismiss("location", null));
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(2));
+    await act(async () => {});
+    expect(result.current.current).toMatchObject({ action: "dismissed" });
+    expect(result.current.failed).toBe(false);
   });
 });

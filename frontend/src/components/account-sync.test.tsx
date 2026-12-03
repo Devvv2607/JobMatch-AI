@@ -177,6 +177,22 @@ describe("on sign-in", () => {
     });
   });
 
+  it("uploads more than 500 marks in chunks the API accepts", async () => {
+    const marks = Object.fromEntries(
+      Array.from({ length: 1201 }, (_, i) => {
+        const id = `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+        return [id, { job_id: id, action: "saved", reason: null, note: null, created_at: "2026-12-01T00:00:00Z" }];
+      }),
+    );
+    window.localStorage.setItem(FEEDBACK_KEY, JSON.stringify(marks));
+    await start({ browser: null, account: null });
+    await waitFor(() => expect(window.localStorage.getItem(FEEDBACK_KEY)).toBeNull());
+    const sizes = calls
+      .filter((c) => c.method === "POST" && c.path === "/api/v1/feedback")
+      .map((c) => (c.body as { items: unknown[] }).items.length);
+    expect(sizes).toEqual([500, 500, 201]);
+  });
+
   it("goes back to this browser on sign-out", async () => {
     const { rerender } = await start({ browser: null, account: ACCOUNT });
     await waitFor(() => expect(readProfile()).toMatchObject({ status: "ready" }));

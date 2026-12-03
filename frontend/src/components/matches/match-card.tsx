@@ -288,6 +288,11 @@ export function MatchCard({ result, extras = {}, sentence }: Props) {
           sourceUrl={job.source_url}
           sourceName={sourceName(job.source)}
         />
+        {feedback.failed && (
+          <p role="alert" className="mt-2 text-sm text-danger">
+            We couldn’t save that change to your account, so it was undone. Try again.
+          </p>
+        )}
       </div>
     </article>
   );

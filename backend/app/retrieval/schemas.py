@@ -49,8 +49,8 @@ class SearchRequest(BaseModel):
         return " ".join(self.profile.canonical_skills().values())
 
 
-# The card shows the description with "Show full description"; past this it is cut (the
-# 90th percentile of live postings was 5,499 characters on 2026-12-03).
+# The card shows the description with "Show full description"; past this it is cut, and
+# `description_truncated` says so.
 DESCRIPTION_CHARS = 6000
 
 

@@ -9,14 +9,19 @@ section 5).
 | Data | Where | Stored as | Kept until |
 |---|---|---|---|
 | Email, password hash | `users` | Plain email, Argon2 hash | The account is deleted |
-| Sessions | `refresh_tokens` | Hashed tokens | Expiry, sign-out, or account deletion |
+| Sessions | `refresh_tokens` | Hashed tokens | Revoked on sign-out; the row is purged after expiry (daily, 03:00) or on account deletion |
 | Last activity | `users.last_active_at` | Timestamp | The account is deleted |
 | Profile: field, skills, years, preferences, dealbreakers | `candidate_profiles.data_encrypted` | AES-256-GCM ciphertext | "Delete my data", account deletion, or 12 months without sign-in |
 | Saved and hidden jobs, with the reason and note | `job_feedback.data_encrypted` | AES-256-GCM ciphertext, one row per job | The same |
-| Cached search results | Redis `search:v2:<user id>:*` | Job results for that user's search | `SEARCH_CACHE_SECONDS`, or deletion |
+| Match explanation sentences | Postgres `llm_cache` | Plain model output (may name skills); no user id, input not stored | No expiry; not reached by deletion (see below) |
+| Cached search responses | Redis `search:v2:<user id>:*` | **Plain JSON**, including profile-derived text: the query (field or skills), matched and missing skills, years of experience, dealbreaker text | `SEARCH_CACHE_SECONDS` (default 300 s), or deletion |
 
-**No profile field is stored in plain text** (owner decision, 2026-12-03). Only ids,
-timestamps and a schema version are plain. Search reads one user's own profile, so it is
+**In Postgres, no profile field is stored in plain text** (owner decision, 2026-12-03).
+Only ids, timestamps and a schema version are plain. **The exception is the Redis search
+cache:** a search response repeats parts of the profile (skills, years, dealbreaker text)
+and is cached in plain text for up to `SEARCH_CACHE_SECONDS` (default 300 s). Redis
+persists to disk (append-only file), so these copies can reach the disk unencrypted until
+they expire, are rewritten away, or are deleted. Search reads one user's own profile, so it is
 decrypted per request. If a later feature needs to query across users' profiles, that is
 a new decision.
 
@@ -57,8 +62,9 @@ steps below, every stored profile and saved/hidden mark becomes unreadable. The 
 answers 500 `stored_data_unreadable` for that data; logins still work.
 
 - Keep a copy of the key somewhere other than this laptop (a password manager).
-- A database backup (`make backup`) holds ciphertext only. It is useless without the key
-  that wrote it, so keep the key's history alongside backups you might restore.
+- A database backup (`make backup`) holds the profiles and saved/hidden marks as
+  ciphertext only (emails, password hashes and ids are in it as usual). Those are useless
+  without the key that wrote them, so keep the key's history alongside backups you might restore.
 - If the key is truly gone, the only way forward is to delete the unreadable rows ("Delete
   my data" per user, or by hand) and let users set their profiles up again.
 
@@ -77,7 +83,8 @@ answers 500 `stored_data_unreadable` for that data; logins still work.
    docker compose run --rm api python -m app.ops.reencrypt
    ```
 
-6. When it reports nothing left under an old key, remove that key from
+6. Run it again: when it re-encrypts 0 profiles and 0 marks, nothing is left under an old
+   key. Then remove that key from
    `PROFILE_ENCRYPTION_PREVIOUS_KEYS` and restart again.
 
 Backups taken before step 5 still need the old key to be read.
@@ -87,7 +94,9 @@ Backups taken before step 5 still need the old key to be read.
 One function, `app/privacy/deletion.py:delete_user_data`, does both kinds of deletion:
 
 - **"Delete my data"** (`DELETE /api/v1/me/data`, on the profile page when signed in)
-  removes everything the account stores and **keeps the login**. It answers with counts
+  removes everything stored under the user's id and **keeps the login**. It keeps the
+  usage counters (the daily AI quota and per-user rate limits: an id and a count), so
+  deleting data can't reset them; they expire on their own. It answers with counts
   of what was removed, and the page says what went.
 - **"Delete my account"** (`DELETE /api/v1/me`, a separate button with its own
   confirmation) removes the same, then the user row and every session (refresh token).
@@ -97,7 +106,10 @@ What it removes:
 
 - every row in every table with a `user_id` column, found at run time from
   `information_schema`, not from a hand-kept list;
-- every Redis key containing the user id (cached searches, rate-limit counters).
+- every Redis key containing the user id: cached searches always; the AI quota and
+  per-user rate-limit counters only with the account.
+  Failed sign-in counters are keyed by a hash of the email, not the user id; they are not
+  removed and expire on their own within 15 minutes (`LOGIN_FAILURE_WINDOW_SECONDS`).
 
 `backend/tests/test_deletion.py` proves it. It fills every user-owned table, deletes, and
 asserts zero rows and zero Redis keys remain, for both kinds. A user-owned table added
@@ -111,13 +123,22 @@ Signed out, "Clear my data" removes the profile and marks from that browser only
 - An account with no sign-in or token refresh for **12 months** (`INACTIVE_ACCOUNT_DAYS`,
   default 365) is deleted, with everything in it, using the account version of the same
   function.
-- A daily worker cron (03:20) runs it.
+- A daily worker cron runs it at 03:20 in `INGEST_CRON_TIMEZONE` (default Asia/Kolkata).
 - Tested with a frozen clock: 364 and exactly 365 days kept; 365.5 and 366 days deleted.
 - The app sends no email, so **there is no warning before deletion**. The profile page
   says so.
 
 ## What never leaves the server
 
-Profiles are personal data. 5c-1 makes no LLM call with them. From 5c-2 on, the
-`data_class` rule applies (ADR 0001): personal data goes to Groq or a local model, never
-to Gemini.
+Profiles are personal data, and the `data_class` rule applies (ADR 0001): personal data
+goes to Groq or a local model, never to Gemini.
+
+- **The one LLM call in 5c-1 that uses the profile** is the match explanation
+  (`POST /api/v1/search/explanation`, `app/retrieval/sentence.py`). It is built from the
+  stored profile (decrypted for that request) and the posting, and is sent with
+  `data_class="personal"`.
+- **Its answers are cached in Postgres** (`llm_cache`), keyed by a hash of the prompt and
+  input. The row holds the model's sentence, never the input. The table is shared and has
+  no user id, so deletion does not remove these sentences, and they don't expire. A
+  sentence can mention the user's skills (for example "Your Python and SQL match…").
+- 5c-2 (resume parsing) adds more personal calls; they will be listed here.
