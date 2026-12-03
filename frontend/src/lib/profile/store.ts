@@ -157,6 +157,21 @@ export async function saveProfile(stored: StoredProfile): Promise<SaveResult> {
   }
 }
 
+/**
+ * The browser's copy as the server would store it (POST /api/v1/profile/normalized), so it
+ * can be compared with the account's copy like for like. Null if that call fails; the
+ * caller then compares the copies as they are.
+ */
+export async function normalizeOnServer(stored: StoredProfile): Promise<StoredProfile | null> {
+  if (currentMode().kind !== "account") return null;
+  try {
+    const { data } = await api.POST("/api/v1/profile/normalized", { body: stored, headers: authHeaders() });
+    return data ? readStoredProfile(data) : null;
+  } catch {
+    return null;
+  }
+}
+
 export type ClearResult =
   | { ok: true; where: "browser" }
   | { ok: true; where: "account"; report: DeletionReport }

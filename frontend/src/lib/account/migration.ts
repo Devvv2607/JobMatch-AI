@@ -69,12 +69,23 @@ export function recordDecision(userId: string, hash: string, choice: Choice, now
 /**
  * What to do for this user, given the browser's copy and the account's (null when there
  * is none). A recorded decision for the same browser copy means nothing to ask.
+ * `normalized` is the server's echo of the browser copy (normalizeOnServer): compared with
+ * the account's copy, which the server normalised the same way when it saved it, so
+ * identical answers never ask the user to pick one. Both go through the same fingerprint
+ * too (case, spacing and order don't count).
  */
-export function planMigration(userId: string, browser: StoredProfile | null, account: StoredProfile | null): Plan {
+export function planMigration(
+  userId: string,
+  browser: StoredProfile | null,
+  account: StoredProfile | null,
+  normalized: StoredProfile | null = null,
+): Plan {
   if (!browser) return { kind: "none" };
   const hash = profileHash(browser);
   if (readDecision(userId)?.hash === hash) return { kind: "none" };
   if (!account) return { kind: "offer", hash, browser };
-  if (profileFingerprint(account) === profileFingerprint(browser)) return { kind: "same", hash };
+  const accountPrint = profileFingerprint(account);
+  if (accountPrint === profileFingerprint(normalized ?? browser) || accountPrint === profileFingerprint(browser))
+    return { kind: "same", hash };
   return { kind: "choose", hash, browser, account };
 }

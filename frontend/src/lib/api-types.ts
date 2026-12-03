@@ -248,10 +248,33 @@ export interface paths {
         /**
          * Put Profile
          * @description Replace the stored profile (the whole document). Stored encrypted. The server sets
-         *     `updated_at`.
+         *     `updated_at`. A salary currency must be in the rate table (GET /api/v1/fx).
          */
         put: operations["put_profile_api_v1_profile_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profile/normalized": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Normalize Profile
+         * @description A profile as the server would store it (whitespace collapsed, country names as
+         *     codes, defaults filled in), without storing it. The sign-in prompt compares this
+         *     echo of the browser's copy with the account's, so identical answers never ask the
+         *     user to pick one.
+         */
+        post: operations["normalize_profile_api_v1_profile_normalized_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -994,6 +1017,29 @@ export interface components {
             seniority?: ("intern" | "junior" | "mid" | "senior" | "lead" | "staff" | "principal" | "manager" | "director" | "executive")[];
             /** Workplace */
             workplace?: ("remote" | "hybrid" | "onsite")[];
+        };
+        /**
+         * ProfileUpdate
+         * @description PUT /profile: a stored profile whose salary currency is in today's rate table.
+         *     (Reading is lenient, so a profile stored before a currency left the table still
+         *     loads; the page then asks for the minimum again.)
+         */
+        ProfileUpdate: {
+            profile: components["schemas"]["SearchProfile"];
+            /** Rules */
+            rules?: (components["schemas"]["WorkEligibility"] | components["schemas"]["LocationRule"] | components["schemas"]["WorkplaceRule"] | components["schemas"]["MinSalary"] | components["schemas"]["MinSalaryNative"] | components["schemas"]["SeniorityRule"] | components["schemas"]["EmploymentTypeRule"] | components["schemas"]["ExcludeIndustries"] | components["schemas"]["ExcludeCompanies"] | components["schemas"]["PostedWithinDays"] | components["schemas"]["StartupBacked"] | components["schemas"]["ExcludeFreelanceGigs"] | components["schemas"]["ExcludeStaffingAgencies"])[];
+            /**
+             * Updated At
+             * Format: date-time
+             * @description Set by the server when it saves the profile
+             */
+            updated_at: string;
+            /**
+             * Version
+             * @default 2
+             * @constant
+             */
+            version: 2;
         };
         /** Readiness */
         Readiness: {
@@ -1953,6 +1999,66 @@ export interface operations {
         };
     };
     put_profile_api_v1_profile_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredProfile"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Saving profiles is switched off (no key) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    normalize_profile_api_v1_profile_normalized_post: {
         parameters: {
             query?: never;
             header?: never;

@@ -82,7 +82,7 @@ def test_min_salary_per_month_is_annualised() -> None:
 @pytest.mark.parametrize(
     "bad",
     [
-        {"kind": "min_salary", "amount": 100, "currency": "XYZ"},
+        {"kind": "min_salary", "amount": 100, "currency": "X1Z"},
         {"kind": "min_salary", "amount": 0, "currency": "USD"},
         {"kind": "min_salary", "amount": 100, "currency": "USD", "interval": "week"},
     ],
@@ -90,3 +90,20 @@ def test_min_salary_per_month_is_annualised() -> None:
 def test_min_salary_refuses_what_the_table_cannot_convert(bad: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         TypeAdapter(DealbreakerRule).validate_python(bad)
+
+
+def test_an_unknown_currency_is_read_but_refused_in_requests() -> None:
+    """Stored profiles stay readable after a currency leaves the rate table; requests
+    that save or search refuse it."""
+    from app.retrieval.rules import unsupported_rules
+    from app.retrieval.schemas import SearchRequest
+
+    rule = TypeAdapter(DealbreakerRule).validate_python(
+        {"kind": "min_salary", "amount": 100, "currency": "xyz"}
+    )
+    assert rule.currency == "XYZ"  # type: ignore[union-attr]
+    assert unsupported_rules([rule]) == [rule]
+    with pytest.raises(ValueError):
+        rule.usd_per_year()  # type: ignore[union-attr]
+    with pytest.raises(ValueError, match="rate table"):
+        SearchRequest(query="python", rules=[rule])

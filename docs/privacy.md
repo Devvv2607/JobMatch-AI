@@ -14,14 +14,16 @@ section 5).
 | Profile: field, skills, years, preferences, dealbreakers | `candidate_profiles.data_encrypted` | AES-256-GCM ciphertext | "Delete my data", account deletion, or 12 months without sign-in |
 | Saved and hidden jobs, with the reason and note | `job_feedback.data_encrypted` | AES-256-GCM ciphertext, one row per job | The same |
 | Match explanation sentences | Postgres `llm_cache` | Plain model output (may name skills); no user id, input not stored | No expiry; not reached by deletion (see below) |
-| Cached search responses | Redis `search:v2:<user id>:*` | **Plain JSON**, including profile-derived text: the query (field or skills), matched and missing skills, years of experience, dealbreaker text | `SEARCH_CACHE_SECONDS` (default 300 s), or deletion |
+| Cached search responses | Redis `search:v2:<user id>:*` | Plain JSON, **only for searches that send their own profile** (the eval harness). A search with the stored profile is never cached | `SEARCH_CACHE_SECONDS` (default 300 s), or deletion |
 
-**In Postgres, no profile field is stored in plain text** (owner decision, 2026-12-03).
-Only ids, timestamps and a schema version are plain. **The exception is the Redis search
-cache:** a search response repeats parts of the profile (skills, years, dealbreaker text)
-and is cached in plain text for up to `SEARCH_CACHE_SECONDS` (default 300 s). Redis
-persists to disk (append-only file), so these copies can reach the disk unencrypted until
-they expire, are rewritten away, or are deleted. Search reads one user's own profile, so it is
+**No profile field is stored in plain text** (owner decisions, 2026-12-03). In Postgres
+only ids, timestamps and a schema version are plain. A search response repeats parts of
+the profile (the query built from the field or skills, matched skills, years, dealbreaker
+text), so **a search that uses the stored profile skips the Redis response cache**: Redis
+persists to disk (append-only file), and a cached copy would be a plain one. A test
+searches with a stored profile and checks that none of its text reaches Redis
+(`backend/tests/test_search_api.py`). Searches that send their own profile in the request
+(the eval harness) are still cached for `SEARCH_CACHE_SECONDS`. Search reads one user's own profile, so it is
 decrypted per request. If a later feature needs to query across users' profiles, that is
 a new decision.
 
@@ -142,3 +144,10 @@ goes to Groq or a local model, never to Gemini.
   no user id, so deletion does not remove these sentences, and they don't expire. A
   sentence can mention the user's skills (for example "Your Python and SQL match…").
 - 5c-2 (resume parsing) adds more personal calls; they will be listed here.
+
+## A salary currency that leaves the rate table
+
+The minimum salary is stored in the currency the user chose. If a later
+`fx_rates.yaml` drops that currency, the stored profile still loads. That rule is skipped
+in searches, and the profile page says "This currency is no longer supported, please
+re-enter your minimum salary." Saving needs a currency the table has.

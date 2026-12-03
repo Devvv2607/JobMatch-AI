@@ -9,11 +9,11 @@ before it uploads, validated against this schema.
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
-from app.retrieval.rules import DealbreakerRule
+from app.retrieval.rules import DealbreakerRule, require_supported_currencies
 from app.retrieval.scoring import SearchProfile
 
 PROFILE_SCHEMA_VERSION = 2
@@ -26,6 +26,16 @@ class StoredProfile(BaseModel):
     profile: SearchProfile
     rules: list[DealbreakerRule] = Field(default_factory=list, max_length=20)
     updated_at: datetime = Field(description="Set by the server when it saves the profile")
+
+
+class ProfileUpdate(StoredProfile):
+    """PUT /profile: a stored profile whose salary currency is in today's rate table.
+    (Reading is lenient, so a profile stored before a currency left the table still
+    loads; the page then asks for the minimum again.)"""
+
+    rules: Annotated[list[DealbreakerRule], AfterValidator(require_supported_currencies)] = Field(
+        default_factory=list, max_length=20
+    )
 
 
 DismissReason = Literal["wrong_level", "location", "salary", "company", "other"]

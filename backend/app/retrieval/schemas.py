@@ -2,12 +2,15 @@
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
-from app.retrieval.rules import DealbreakerRule
+from app.retrieval.rules import DealbreakerRule, require_supported_currencies
 from app.retrieval.scoring import Components, Explanation, SearchProfile
+
+# Rules sent with a request: a salary currency must be in today's rate table.
+RequestRules = Annotated[list[DealbreakerRule], AfterValidator(require_supported_currencies)]
 
 
 class SearchRequest(BaseModel):
@@ -23,7 +26,7 @@ class SearchRequest(BaseModel):
         description="Omitted: the signed-in user's stored profile (PUT /profile) is used, "
         "with its dealbreakers unless `rules` is given.",
     )
-    rules: list[DealbreakerRule] = Field(default_factory=list, max_length=20)
+    rules: RequestRules = Field(default_factory=list, max_length=20)
     limit: int = Field(default=10, ge=1, le=30)
 
     @model_validator(mode="after")
@@ -190,7 +193,7 @@ class ExplanationRequest(BaseModel):
         default=None,
         description="Omitted: the stored profile, with its dealbreakers unless `rules` is given",
     )
-    rules: list[DealbreakerRule] = Field(default_factory=list, max_length=20)
+    rules: RequestRules = Field(default_factory=list, max_length=20)
 
 
 class ExplanationSentence(BaseModel):

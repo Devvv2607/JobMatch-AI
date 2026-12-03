@@ -199,3 +199,81 @@ async def test_fx_rates_are_public_and_come_from_the_one_table(client: httpx.Asy
     assert body["usd_per_unit"]["USD"] == 1.0
     assert round(1 / body["usd_per_unit"]["INR"], 2) == 93.93
     assert body["intervals"] == ["year", "month"]
+
+
+async def _store_with_retired_currency(session: AsyncSession, user: dict[str, Any]) -> None:
+    """A profile saved while "XYZ" was in the rate table, which no longer has it."""
+    from app.profile import store
+    from app.profile.schemas import StoredProfile
+
+    retired = {
+        **PROFILE,
+        "rules": [
+            {"kind": "work_eligibility", "country": "IN"},
+            {"kind": "min_salary", "amount": 50_000, "currency": "XYZ", "interval": "month"},
+        ],
+    }
+    uid = uuid.UUID(user["user"]["id"])
+    await store.save_profile(session, uid, StoredProfile.model_validate(retired))
+    await session.commit()
+
+
+async def test_a_profile_whose_salary_currency_left_the_rate_table_still_loads(
+    client: httpx.AsyncClient, session: AsyncSession
+) -> None:
+    user = await register(client, "a@example.com")
+    auth = bearer(user)
+    await _store_with_retired_currency(session, user)
+
+    got = await client.get("/api/v1/profile", headers=auth)
+    assert got.status_code == 200, got.text
+    assert got.json()["rules"][1]["currency"] == "XYZ"
+
+    # Searching skips that rule until it is re-entered; the others still apply.
+    from app.api.search import with_stored_profile
+    from app.retrieval.schemas import SearchRequest
+
+    request = await with_stored_profile(session, uuid.UUID(user["user"]["id"]), SearchRequest())
+    assert [r.kind for r in request.rules] == ["work_eligibility"]
+
+    # Saving it unchanged is refused, with the reason; re-entered, it saves.
+    put = await client.put("/api/v1/profile", json=got.json(), headers=auth)
+    assert put.status_code == 422
+    assert "rate table" in put.text
+    fixed = {**got.json(), "rules": [got.json()["rules"][0], PROFILE["rules"][1]]}
+    assert (await client.put("/api/v1/profile", json=fixed, headers=auth)).status_code == 200
+
+
+async def test_a_search_request_still_refuses_an_unknown_currency(
+    client: httpx.AsyncClient,
+) -> None:
+    auth = bearer(await register(client, "a@example.com"))
+    rule = {"kind": "min_salary", "amount": 5, "currency": "XYZ"}
+    response = await client.post(
+        "/api/v1/search", json={"query": "python", "rules": [rule]}, headers=auth
+    )
+    assert response.status_code == 422
+
+
+async def test_normalized_echoes_the_profile_as_it_would_be_stored(
+    client: httpx.AsyncClient,
+) -> None:
+    auth = bearer(await register(client, "a@example.com"))
+    messy = {
+        **PROFILE,
+        "profile": {
+            "field": {"id": "other", "other": "  Robotics   software "},
+            "skills": ["  Python ", "SQL"],
+            "preferences": {"countries": ["india"]},
+        },
+        "rules": [{"kind": "posted_within_days", "days": 30}],
+    }
+    response = await client.post("/api/v1/profile/normalized", json=messy, headers=auth)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["profile"]["field"] == {"id": "other", "other": "Robotics software"}
+    assert body["profile"]["skills"] == ["Python", "SQL"]
+    assert body["profile"]["preferences"]["countries"] == ["IN"]
+    assert body["rules"] == [{"kind": "posted_within_days", "strict": False, "days": 30}]
+    # Nothing was stored.
+    assert (await client.get("/api/v1/profile", headers=auth)).status_code == 404

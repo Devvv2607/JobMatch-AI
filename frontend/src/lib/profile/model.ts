@@ -4,6 +4,7 @@
  * account when signed in), the conversions between them, and the validation messages.
  */
 import type { components } from "../api-types";
+import { knownCurrency } from "../fx";
 import { COUNTRY_CODES } from "../generated/taxonomy";
 import { MAX_SKILLS, MAX_SKILL_LENGTH, collapse } from "../skills";
 import type { DealbreakerRule, RuleKind, SearchProfile } from "../types";
@@ -330,6 +331,9 @@ export type Errors = Partial<Record<string, string>>;
 
 export type Section = "skills" | "level" | "where" | "dealbreakers";
 
+/** A stored salary rule whose currency has left the backend's rate table (GET /api/v1/fx). */
+export const RETIRED_CURRENCY = "This currency is no longer supported, please re-enter your minimum salary.";
+
 export const SECTION_FIELDS: Record<Section, readonly string[]> = {
   skills: ["skills"],
   level: ["levels", "years", "field", "field_other"],
@@ -418,7 +422,10 @@ function validateRules(r: RuleDrafts): Errors {
   }
   if (r.workplace.on && r.workplace.allowed.length === 0)
     e.workplace = "Pick at least one kind of workplace, or turn this off.";
-  if (r.min_salary.on && !(r.min_salary.other && r.min_salary.amount.trim() === "")) {
+  const kept = r.min_salary.other && r.min_salary.amount.trim() === "" ? r.min_salary.other : null;
+  if (r.min_salary.on && kept && knownCurrency(kept.currency) === false)
+    e.min_salary = RETIRED_CURRENCY;
+  else if (r.min_salary.on && !kept) {
     const inr = r.min_salary.currency === "INR";
     const amount = salaryAmount(r.min_salary);
     if (amount === null || amount <= 0)
@@ -675,25 +682,41 @@ export function canSearch(stored: StoredProfile): boolean {
 /**
  * A canonical string of what a person would call "the profile" (not when it was saved),
  * with the API's defaults filled in, so a browser copy and the account's copy of the same
- * answers compare equal. Used by the sign-in migration.
+ * answers compare equal. Text is compared without case or extra spaces, and lists without
+ * order ("Python, SQL" equals "sql,  python"). Used by the sign-in migration.
  */
 export function profileFingerprint(stored: StoredProfile): string {
   const { profile, rules } = stored;
   const prefs = profile.preferences ?? {};
-  return stableJson({
-    field: profile.field ? { id: profile.field.id, other: profile.field.other ?? null } : null,
-    skills: profile.skills ?? [],
-    years: profile.years_experience ?? null,
-    workplace: prefs.workplace ?? [],
-    countries: prefs.countries ?? [],
-    seniority: prefs.seniority ?? [],
-    rules: rules.map((rule) => ({
-      ...rule,
-      strict: rule.strict ?? false,
-      ...(rule.kind === "min_salary" ? { interval: rule.interval ?? "year" } : {}),
-      ...(rule.kind === "startup_backed" ? { backers: rule.backers ?? ["yc", "vc"] } : {}),
-    })),
-  });
+  return stableJson(
+    canon({
+      field: profile.field ? { id: profile.field.id, other: profile.field.other ?? null } : null,
+      skills: profile.skills ?? [],
+      years: profile.years_experience ?? null,
+      workplace: prefs.workplace ?? [],
+      countries: prefs.countries ?? [],
+      seniority: prefs.seniority ?? [],
+      rules: rules.map((rule) => ({
+        ...rule,
+        strict: rule.strict ?? false,
+        ...(rule.kind === "min_salary" ? { interval: rule.interval ?? "year" } : {}),
+        ...(rule.kind === "startup_backed" ? { backers: rule.backers ?? ["yc", "vc"] } : {}),
+      })),
+    }),
+  );
+}
+
+/** Lower-case, single-spaced text; lists as sorted sets; objects key by key. */
+function canon(value: unknown): unknown {
+  if (typeof value === "string") return value.replace(/\s+/g, " ").trim().toLowerCase();
+  if (Array.isArray(value)) {
+    const items = value.map(canon);
+    return [...new Map(items.map((item) => [stableJson(item), item])).entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([, item]) => item);
+  }
+  if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, canon(v)]));
+  return value;
 }
 
 function stableJson(value: unknown): string {

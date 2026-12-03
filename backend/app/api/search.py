@@ -16,7 +16,7 @@ from app.core.redis import redis
 from app.models import Job
 from app.profile.store import load_profile
 from app.retrieval.filters import outcomes
-from app.retrieval.rules import Rule, base_pool
+from app.retrieval.rules import Rule, base_pool, unsupported_rules
 from app.retrieval.schemas import (
     ExplanationRequest,
     ExplanationSentence,
@@ -32,6 +32,7 @@ from app.retrieval.service import (
     candidate_country,
     flags_for,
     load_jobs,
+    search,
 )
 
 router = APIRouter(prefix="/search", tags=["search"])
@@ -110,7 +111,10 @@ async def with_stored_profile[R: (SearchRequest, ExplanationRequest)](
         return body
     update: dict[str, object] = {"profile": stored.profile}
     if "rules" not in body.model_fields_set:
-        update["rules"] = stored.rules
+        # A salary rule in a currency that has left the rate table is skipped until the
+        # user re-enters it (the profile page says so).
+        unsupported = unsupported_rules(stored.rules)
+        update["rules"] = [r for r in stored.rules if all(r is not u for u in unsupported)]
     return body.model_copy(update=update)
 
 
@@ -133,12 +137,19 @@ async def search_jobs(
     """Jobs that fit the query and profile, after the dealbreakers, each with its scores
     and a computed explanation; plus the postings the dealbreakers ruled out, and why.
     Without `profile`, the stored profile is used (see `SearchRequest.profile`)."""
+    uses_stored = body.profile is None
     body = await with_stored_profile(session, user.id, body)
     if not body.has_search_terms():
         raise NothingToSearchError(
             "Add a field or some skills to your profile, or give a search query."
         )
-    return await cached_search(session, engine, body, get_settings(), redis, user.id)
+    settings = get_settings()
+    if uses_stored and body.profile is not None:
+        # The response repeats parts of the stored profile (the query built from the field
+        # or skills, matched skills, years, dealbreaker text). The profile is encrypted at
+        # rest, so no plain copy of it goes to Redis, which persists to disk.
+        return await search(session, engine, body, settings)
+    return await cached_search(session, engine, body, settings, redis, user.id)
 
 
 @router.post(

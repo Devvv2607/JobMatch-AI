@@ -10,10 +10,12 @@ import { SaveFailed } from "@/components/profile/save-failed";
 import { SiteHeader } from "@/components/site-header";
 import { useAuthOptional } from "@/lib/auth";
 import { country, label } from "@/lib/format";
+import { useFxRates } from "@/lib/fx";
 import {
   BACKER_LABELS,
   FIELD_LABELS,
   LAKH,
+  RETIRED_CURRENCY,
   RULE_KINDS,
   RULE_TITLES,
   SECTION_FIELDS,
@@ -580,6 +582,7 @@ export function ruleSummary(rule: DealbreakerRule): string {
 }
 
 function Summary({ section, stored }: { section: Section; stored: StoredProfile }) {
+  const rates = useFxRates();
   const { profile, rules } = stored;
   const field = profile.field;
   const prefs = profile.preferences ?? {};
@@ -633,6 +636,11 @@ function Summary({ section, stored }: { section: Section; stored: StoredProfile 
             <>
               {ruleSummary(rule)}
               {rule.strict && <span className="ml-2 rounded-sm border border-rule px-1.5 py-0.5 text-xs">Strict</span>}
+              {rule.kind === "min_salary" && rates && !(rule.currency in rates.usd_per_unit) && (
+                <span className="mt-1 block text-sm text-danger">
+                  {RETIRED_CURRENCY} Until then, this dealbreaker isn’t applied.
+                </span>
+              )}
             </>,
           ])}
         />

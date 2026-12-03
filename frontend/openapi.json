@@ -1367,6 +1367,99 @@
         "title": "Preferences",
         "type": "object"
       },
+      "ProfileUpdate": {
+        "additionalProperties": false,
+        "description": "PUT /profile: a stored profile whose salary currency is in today's rate table.\n(Reading is lenient, so a profile stored before a currency left the table still\nloads; the page then asks for the minimum again.)",
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/SearchProfile"
+          },
+          "rules": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "employment_type": "#/components/schemas/EmploymentTypeRule",
+                  "exclude_companies": "#/components/schemas/ExcludeCompanies",
+                  "exclude_freelance_gigs": "#/components/schemas/ExcludeFreelanceGigs",
+                  "exclude_industries": "#/components/schemas/ExcludeIndustries",
+                  "exclude_staffing_agencies": "#/components/schemas/ExcludeStaffingAgencies",
+                  "location": "#/components/schemas/LocationRule",
+                  "min_salary": "#/components/schemas/MinSalaryNative",
+                  "min_salary_usd": "#/components/schemas/MinSalary",
+                  "posted_within_days": "#/components/schemas/PostedWithinDays",
+                  "seniority": "#/components/schemas/SeniorityRule",
+                  "startup_backed": "#/components/schemas/StartupBacked",
+                  "work_eligibility": "#/components/schemas/WorkEligibility",
+                  "workplace": "#/components/schemas/WorkplaceRule"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/WorkEligibility"
+                },
+                {
+                  "$ref": "#/components/schemas/LocationRule"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkplaceRule"
+                },
+                {
+                  "$ref": "#/components/schemas/MinSalary"
+                },
+                {
+                  "$ref": "#/components/schemas/MinSalaryNative"
+                },
+                {
+                  "$ref": "#/components/schemas/SeniorityRule"
+                },
+                {
+                  "$ref": "#/components/schemas/EmploymentTypeRule"
+                },
+                {
+                  "$ref": "#/components/schemas/ExcludeIndustries"
+                },
+                {
+                  "$ref": "#/components/schemas/ExcludeCompanies"
+                },
+                {
+                  "$ref": "#/components/schemas/PostedWithinDays"
+                },
+                {
+                  "$ref": "#/components/schemas/StartupBacked"
+                },
+                {
+                  "$ref": "#/components/schemas/ExcludeFreelanceGigs"
+                },
+                {
+                  "$ref": "#/components/schemas/ExcludeStaffingAgencies"
+                }
+              ]
+            },
+            "maxItems": 20,
+            "title": "Rules",
+            "type": "array"
+          },
+          "updated_at": {
+            "description": "Set by the server when it saves the profile",
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "const": 2,
+            "default": 2,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profile",
+          "updated_at"
+        ],
+        "title": "ProfileUpdate",
+        "type": "object"
+      },
       "Readiness": {
         "properties": {
           "checks": {
@@ -3101,8 +3194,85 @@
         ]
       },
       "put": {
-        "description": "Replace the stored profile (the whole document). Stored encrypted. The server sets\n`updated_at`.",
+        "description": "Replace the stored profile (the whole document). Stored encrypted. The server sets\n`updated_at`. A salary currency must be in the rate table (GET /api/v1/fx).",
         "operationId": "put_profile_api_v1_profile_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredProfile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Saving profiles is switched off (no key)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Profile",
+        "tags": [
+          "profile"
+        ]
+      }
+    },
+    "/api/v1/profile/normalized": {
+      "post": {
+        "description": "A profile as the server would store it (whitespace collapsed, country names as\ncodes, defaults filled in), without storing it. The sign-in prompt compares this\necho of the browser's copy with the account's, so identical answers never ask the\nuser to pick one.",
+        "operationId": "normalize_profile_api_v1_profile_normalized_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3170,7 +3340,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Put Profile",
+        "summary": "Normalize Profile",
         "tags": [
           "profile"
         ]

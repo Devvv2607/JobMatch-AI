@@ -570,6 +570,46 @@ async def test_search_without_a_profile_uses_the_stored_one_and_its_dealbreakers
     assert body["query"] == "backend engineer"
 
 
+async def test_a_search_with_the_stored_profile_leaves_nothing_of_it_in_redis(
+    client: httpx.AsyncClient,
+    auth: dict[str, str],
+    engine: SearchEngine,
+    settings_override: Callable[..., None],
+) -> None:
+    settings_override(search_cache_seconds=60)
+    stored = {
+        **STORED,
+        "profile": {
+            "field": {"id": "other", "other": "Quasarbyte tooling"},
+            "skills": ["Python", "FastAPI"],
+            "years_experience": 7,
+        },
+    }
+    assert (await client.put("/api/v1/profile", json=stored, headers=auth)).status_code == 200
+    before = {k async for k in redis.scan_iter(match="*")}
+
+    first = await post_search(client, auth, limit=5)
+    second = await post_search(client, auth, limit=5)
+    assert first["query"] == "Quasarbyte tooling"
+    assert (first["cached"], second["cached"]) == (False, False)
+
+    me = (await client.get("/api/v1/auth/me", headers=auth)).json()["id"]
+    assert [k async for k in redis.scan_iter(match=f"search:*{me}*")] == []
+    # Nothing new in Redis holds any of the profile's text.
+    for key in {k async for k in redis.scan_iter(match="*")} - before:
+        if await redis.type(key) not in (b"string", "string"):
+            continue
+        value = await redis.get(key)
+        text = value.decode() if isinstance(value, bytes) else str(value)
+        assert "Quasarbyte" not in text, key
+        assert "FastAPI" not in text, key
+
+    # A search with an explicit profile (the eval harness sends one) is still cached.
+    explicit = {"skills": ["Go"]}
+    await post_search(client, auth, profile=explicit, limit=3)
+    assert (await post_search(client, auth, profile=explicit, limit=3))["cached"] is True
+
+
 async def test_an_explicit_profile_wins_over_the_stored_one(
     client: httpx.AsyncClient, auth: dict[str, str], engine: SearchEngine
 ) -> None:

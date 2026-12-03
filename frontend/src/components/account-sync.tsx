@@ -9,7 +9,13 @@ import { useAuth } from "@/lib/auth";
 import { loadAccountFeedback, migrateBrowserFeedback } from "@/lib/feedback";
 import { country } from "@/lib/format";
 import { FIELD_LABELS, type StoredProfile } from "@/lib/profile/model";
-import { loadAccountProfile, readBrowserProfile, removeBrowserProfile, saveProfile } from "@/lib/profile/store";
+import {
+  loadAccountProfile,
+  normalizeOnServer,
+  readBrowserProfile,
+  removeBrowserProfile,
+  saveProfile,
+} from "@/lib/profile/store";
 
 const SAVED_ON = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
@@ -74,7 +80,10 @@ export function AccountSync() {
       if (!live) return;
       const browser = readBrowserProfile();
       if (account.status === "error" || browser.status !== "ready") return;
-      const next = planMigration(signedInUser, browser.stored, account.status === "ready" ? account.stored : null);
+      const accountCopy = account.status === "ready" ? account.stored : null;
+      const normalized = accountCopy ? await normalizeOnServer(browser.stored) : null;
+      if (!live) return;
+      const next = planMigration(signedInUser, browser.stored, accountCopy, normalized);
       if (next.kind === "same") {
         recordDecision(signedInUser, next.hash, "same");
         return;

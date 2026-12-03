@@ -369,6 +369,25 @@ describe("a 5a (version 1) browser record", () => {
 });
 
 describe("profile fingerprint (for the sign-in prompt)", () => {
+  it("ignores case, spacing and order", () => {
+    const a = storedFromDraft(filledDraft());
+    const b: StoredProfile = {
+      ...a,
+      profile: {
+        ...a.profile,
+        skills: ["some  in-house TOOL", "postgresql", " python"],
+        preferences: { ...a.profile.preferences, countries: ["DE", "IN"], workplace: ["hybrid", "remote"] },
+      },
+      rules: [...a.rules].reverse(),
+    };
+    expect(profileFingerprint(b)).toBe(profileFingerprint(a));
+    const other: StoredProfile = { ...a, profile: { ...a.profile, field: { id: "other", other: "Robotics  SOFTWARE" } } };
+    const same: StoredProfile = { ...a, profile: { ...a.profile, field: { id: "other", other: "robotics software" } } };
+    expect(profileFingerprint(other)).toBe(profileFingerprint(same));
+    // A real difference still shows.
+    expect(profileFingerprint({ ...b, profile: { ...b.profile, years_experience: 4 } })).not.toBe(profileFingerprint(a));
+  });
+
   it("ignores when it was saved and the API's defaults, and sees any real change", () => {
     const a = storedFromDraft(filledDraft(), new Date("2026-12-01T00:00:00Z"));
     const b = storedFromDraft(filledDraft(), new Date("2026-12-03T00:00:00Z"));

@@ -238,17 +238,25 @@ class MinSalaryNative(Rule):
     currency: str = Field(min_length=3, max_length=3, description="ISO 4217, from GET /fx")
     interval: SalaryInterval = "year"
 
+    # Only the form is checked here, so a stored profile still loads after a currency
+    # leaves the rate table. Requests that save or search check `supported()`
+    # (require_supported_currencies); a stored rule that isn't is skipped, and the profile
+    # page asks for the minimum again.
     @field_validator("currency")
     @classmethod
-    def _known(cls, value: str) -> str:
+    def _iso_form(cls, value: str) -> str:
         code = value.upper()
-        if code not in fx_table()[1]:
-            raise ValueError("currency not in the rate table (GET /api/v1/fx)")
+        if not code.isascii() or not code.isalpha():
+            raise ValueError("currency must be an ISO 4217 code, like INR")
         return code
+
+    def supported(self) -> bool:
+        return self.currency in fx_table()[1]
 
     def usd_per_year(self) -> int:
         usd = to_annual_usd(self.amount, self.currency, self.interval)
-        assert usd is not None  # noqa: S101  # currency and interval are validated
+        if usd is None:
+            raise ValueError(f"currency not in the rate table: {self.currency}")
         return usd
 
     def unknown(self) -> ColumnElement[bool]:
@@ -440,3 +448,16 @@ def allowed(rules: Sequence[Rule]) -> ColumnElement[bool]:
 
 def needs_company(rules: Sequence[Rule]) -> bool:
     return any(rule.needs_company for rule in rules)
+
+
+def unsupported_rules(rules: Sequence[object]) -> list[MinSalaryNative]:
+    """Salary rules whose currency is no longer in the rate table."""
+    return [r for r in rules if isinstance(r, MinSalaryNative) and not r.supported()]
+
+
+def require_supported_currencies[T: Sequence[object]](rules: T) -> T:
+    """For request validators: refuse a salary currency the rate table doesn't have."""
+    bad = unsupported_rules(rules)
+    if bad:
+        raise ValueError(f"currency not in the rate table (GET /api/v1/fx): {bad[0].currency}")
+    return rules

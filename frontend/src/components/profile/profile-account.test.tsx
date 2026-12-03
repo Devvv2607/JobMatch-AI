@@ -135,6 +135,38 @@ describe("Profile page, signed in", () => {
   });
 });
 
+describe("a salary currency that left the rate table", () => {
+  const RETIRED: StoredProfile = {
+    ...SAVED,
+    rules: [{ kind: "min_salary", amount: 50_000, currency: "XYZ", interval: "month", strict: false }],
+  };
+
+  it("still loads, says to re-enter it, and asks for it before saving", async () => {
+    account = RETIRED;
+    await act(() => loadAccountProfile());
+    const { user, container } = setup();
+    expect(screen.getByText("At least XYZ 50,000 a month")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/This currency is no longer supported, please re-enter your minimum salary\./),
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+
+    await user.click(screen.getByRole("button", { name: "Edit dealbreakers" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      (await screen.findAllByText("This currency is no longer supported, please re-enter your minimum salary.")).length,
+    ).toBeGreaterThan(0);
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+
+    await user.type(screen.getByRole("textbox", { name: "At least" }), "30000");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    expect(account?.rules).toEqual([
+      { kind: "min_salary", amount: 30000, currency: "USD", interval: "year", strict: false },
+    ]);
+  });
+});
+
 describe("removedText", () => {
   it("names what was deleted, and says when there was nothing", () => {
     const none = { profile: 0, feedback: 0, tasks: 0, other_rows: 0, cached_items: 0, account_deleted: false };

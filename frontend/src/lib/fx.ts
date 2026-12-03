@@ -13,6 +13,7 @@ import type { components } from "./api-types";
 export type FxRates = components["schemas"]["FxRates"];
 
 let request: Promise<FxRates | null> | null = null;
+let loaded: FxRates | null = null;
 
 export function loadFxRates(): Promise<FxRates | null> {
   request ??= api
@@ -21,14 +22,24 @@ export function loadFxRates(): Promise<FxRates | null> {
     .catch(() => null)
     .then((rates) => {
       if (!rates) request = null; // try again next time
+      else loaded = rates;
       return rates;
     });
   return request;
 }
 
+/**
+ * Whether the backend's rate table has this currency: null until the table has loaded
+ * (then nothing is claimed either way).
+ */
+export function knownCurrency(code: string): boolean | null {
+  return loaded ? code in loaded.usd_per_unit : null;
+}
+
 /** For tests: forget the loaded table. */
 export function resetFxRates() {
   request = null;
+  loaded = null;
 }
 
 /** The rate table, or null until it has loaded (or if the API can't be reached). */

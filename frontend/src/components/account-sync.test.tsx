@@ -59,6 +59,8 @@ beforeEach(() => {
     return json(accountCopy);
   });
   fakeApi.on("GET /api/v1/feedback", () => json([]));
+  // The server's echo of a profile as it would store it: here, as sent.
+  fakeApi.on("POST /api/v1/profile/normalized", async (request) => json(await request.json()));
   fakeApi.on("POST /api/v1/feedback", async (request) => json(((await request.json()) as { items: unknown[] }).items));
 });
 
@@ -152,6 +154,35 @@ describe("on sign-in", () => {
     auth.state = { status: "loading" };
     await start({ browser: { ...BROWSER, profile: { ...BROWSER.profile, skills: ["Python", "SQL", "dbt"] } }, account: ACCOUNT });
     expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("doesn't ask when the copies differ only in case, spacing and order", async () => {
+    const messy: StoredProfile = {
+      ...BROWSER,
+      profile: {
+        ...BROWSER.profile,
+        field: { id: "other", other: "  robotics   SOFTWARE " },
+        skills: ["sql", "PYTHON"],
+      },
+    };
+    const tidy: StoredProfile = {
+      ...BROWSER,
+      profile: { ...BROWSER.profile, field: { id: "other", other: "Robotics software" }, skills: ["Python", "SQL"] },
+    };
+    await start({ browser: messy, account: tidy });
+    await waitFor(() => expect(readDecision(USER.id)).toMatchObject({ choice: "same" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("compares with the server's normalised echo of the browser copy", async () => {
+    // Whatever the server normalises that this browser can't, the echo carries: here the
+    // fake server renames a skill, and the comparison follows the echo.
+    const browser: StoredProfile = { ...BROWSER, profile: { ...BROWSER.profile, skills: ["Postgres"] } };
+    const echoed: StoredProfile = { ...BROWSER, profile: { ...BROWSER.profile, skills: ["PostgreSQL"] } };
+    fakeApi.on("POST /api/v1/profile/normalized", () => json(echoed));
+    await start({ browser, account: { ...echoed, updated_at: "2026-11-01T00:00:00.000Z" } });
+    await waitFor(() => expect(readDecision(USER.id)).toMatchObject({ choice: "same" }));
+    expect(calls.find((c) => c.path === "/api/v1/profile/normalized")?.auth).toBe("Bearer token-1");
   });
 
   it("records the same answers in both places without asking", async () => {
