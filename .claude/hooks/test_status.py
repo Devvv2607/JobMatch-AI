@@ -68,8 +68,29 @@ def test_no_sh_anywhere_names_the_places_searched(
 
 def test_the_hook_env_puts_gits_tools_first(tmp_path: Path) -> None:
     git = tmp_path / "Program Files" / "Git"  # no drive colon: ':' splits PATH on Linux
-    env = status.hook_env(str(git / "bin" / "sh.exe"))
+    env = status.hook_env(str(git / "bin" / "sh.exe"), "Git for Windows (not on PATH)")
     first = env["PATH"].split(status.os.pathsep)[:2]
     assert Path(first[0]) == git / "bin"
     assert Path(first[1]) == git / "usr" / "bin"
     assert env["CLAUDE_PROJECT_DIR"] == str(status.ROOT)
+
+
+def test_an_sh_from_path_runs_with_path_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PATH", "/only/this")
+    assert status.hook_env("/usr/bin/sh", "PATH")["PATH"] == "/only/this"
+
+
+def test_not_found_rows_are_described() -> None:
+    rows = "ashby:cursor|true|3|87\nashby:bio|||\nlever:acme||2|"
+    assert status.describe_not_found(rows) == [
+        "  BOARDS GONE (HTTP 404 on 3+ dates; fix or remove the config entry): "
+        "ashby:cursor (87 jobs expired this run)",
+        "  boards returning HTTP 404: ashby:bio (no day count yet), lever:acme (day 2 of 3)",
+    ]
+    assert status.describe_not_found("") == []
+
+
+def test_the_threshold_matches_the_runner() -> None:
+    runner = status.ROOT / "backend" / "app" / "ingest" / "runner.py"
+    text = runner.read_text(encoding="utf-8")
+    assert f"GONE_AFTER_NOT_FOUND_DAYS = {status.GONE_AFTER_DAYS}\n" in text

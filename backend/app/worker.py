@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 from zoneinfo import ZoneInfo
 
-from arq import ArqRedis, cron
+from arq import ArqRedis, cron, func
 from arq.connections import RedisSettings
 from arq.cron import CronJob
 
@@ -35,6 +35,11 @@ from app.ingest.lock import IngestLockedError, ingest_lock, lock_holder
 logger = logging.getLogger(__name__)
 
 CATCHUP_JOB_ID = "ingest:catchup"
+# The startup check treats a slot this close ahead as already passed: arq schedules its
+# first cron run from its first heartbeat (+1 s), so a worker started just before 03:00
+# would otherwise get neither the cron nor a catch-up. If both fire, the lock and the
+# re-check in ingest_jobs keep it to one run.
+STARTUP_SLOT_MARGIN = timedelta(seconds=60)
 
 
 async def purge_refresh_tokens(ctx: dict[Any, Any]) -> int:
@@ -63,6 +68,9 @@ async def ingest_jobs(ctx: dict[Any, Any]) -> dict[str, Any]:
     from app.ml.embedder import OnnxEmbedder
 
     settings = get_settings()
+    if done := await _already_done(ctx, settings):
+        logger.info("ingest skipped", extra={"reason": done, "job_id": ctx.get("job_id")})
+        return {"skipped": done}
     try:
         async with ingest_lock(redis, settings.ingest_lock_ttl_seconds, "worker ingest"):
             if "embedder" not in ctx:
@@ -93,8 +101,27 @@ def last_scheduled_slot(now: datetime, settings: Settings) -> datetime | None:
         for back in (0, 1)
         for hour in settings.ingest_cron_hour_set
     ]
-    past = [slot for slot in slots if slot <= local]
-    return max(past).astimezone(UTC) if past else None
+    # Compared as instants (UTC): aware datetimes sharing one tzinfo compare by wall clock,
+    # which is wrong in a repeated DST hour.
+    past = [slot.astimezone(UTC) for slot in slots if slot.astimezone(UTC) <= now.astimezone(UTC)]
+    return max(past) if past else None
+
+
+async def _already_done(
+    ctx: dict[Any, Any], settings: Settings, now: datetime | None = None
+) -> str | None:
+    """A catch-up, or a retried job (arq retries a job whose worker died mid-run, hours
+    later), is skipped when a success has already finished since the latest slot: the
+    work it was meant to do is done. A first-try scheduled or manual run always runs."""
+    if ctx.get("job_id") != CATCHUP_JOB_ID and int(ctx.get("job_try") or 1) <= 1:
+        return None
+    now = now or datetime.now(UTC)
+    slot = last_scheduled_slot(now, settings)
+    async with SessionLocal() as session:
+        last = (await freshness(session)).last_success_at
+    if last is not None and slot is not None and last >= slot:
+        return f"a run already succeeded since the {slot.isoformat()} slot ({last.isoformat()})"
+    return None
 
 
 async def enqueue_catchup_if_stale(
@@ -106,7 +133,7 @@ async def enqueue_catchup_if_stale(
     async with SessionLocal() as session:
         last = (await freshness(session)).last_success_at
     max_age = timedelta(hours=settings.ingest_catchup_after_hours)
-    slot = last_scheduled_slot(now, settings)
+    slot = last_scheduled_slot(now + STARTUP_SLOT_MARGIN, settings)
     if last is None:
         reason = "no successful ingest"
     elif now - last >= max_age:
@@ -115,11 +142,16 @@ async def enqueue_catchup_if_stale(
         reason = f"missed the {slot.isoformat()} slot (last success {last.isoformat()})"
     else:
         return f"fresh (last success {last.isoformat()})"
+    defer: timedelta | None = None
     if holder := await lock_holder(redis):
-        return f"stale ({reason}), but a run is in progress ({holder})"
-    job = await pool.enqueue_job("ingest_jobs", _job_id=CATCHUP_JOB_ID)
+        # A live run, or a dead worker's lock that expires within its TTL. Deferred past
+        # the TTL, the catch-up then runs, or skips itself if that run succeeded.
+        defer = timedelta(seconds=settings.ingest_lock_ttl_seconds + 60)
+    job = await pool.enqueue_job("ingest_jobs", _job_id=CATCHUP_JOB_ID, _defer_by=defer)
     if job is None:  # arq refuses a second job with the same id while one exists
         return f"stale ({reason}), catch-up already queued"
+    if holder:
+        return f"stale ({reason}), a run holds the lock ({holder}): catch-up deferred {defer}"
     return f"stale ({reason}), catch-up enqueued"
 
 
@@ -171,7 +203,9 @@ async def shutdown(ctx: dict[Any, Any]) -> None:
 class WorkerSettings:
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
     # Enqueue-able by name (the catch-up); the cron entry below schedules the same task.
-    functions: ClassVar = [ingest_jobs]
+    # keep_result=0: a finished catch-up leaves no result key, which would make arq refuse
+    # the next catch-up (same job id) for an hour.
+    functions: ClassVar = [func(ingest_jobs, keep_result=0)]
     cron_jobs: ClassVar = cron_jobs(get_settings())
     # Cron hours are read in this zone (the purge at 03:00 too).
     timezone = ZoneInfo(get_settings().ingest_cron_timezone)

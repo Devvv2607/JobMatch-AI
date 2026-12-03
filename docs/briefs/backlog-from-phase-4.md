@@ -126,6 +126,13 @@ not fixed in board-health):
 - A description saying "worldwide" makes a job worldwide even when its title or location
   limits it (`Support Specialist (EMEA) - Remote`; Acclaro's locale-specific translators).
 
+**Open, from the race review (2026-12-03), pre-existing, not changed in board-health:**
+`app/ingest/lock.py`: if the lock refresher's Redis call raises, the refresher task dies
+and `finally` re-raises that error, so the release is skipped and the run's result is
+replaced by the error; if a refresh finds the lock lost, the run continues without it.
+Fix: catch Redis errors in the refresher (log, retry), and stop or flag a run that lost
+its lock.
+
 ### Catch-up ingest of 2026-11-28: source findings (read-only, dev-setup)
 
 Run `94b960bc` (worker catch-up, 10:23-11:00 UTC, 2,229 s, 1,362 embedded, no errors).

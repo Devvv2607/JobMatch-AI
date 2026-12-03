@@ -104,7 +104,7 @@ def find_sh() -> tuple[str | None, str]:
     return None, "; ".join(searched) or "no Git for Windows install folder known"
 
 
-def run_hook(shell: str, hook_command: str, command: str) -> tuple[int, str]:
+def run_hook(shell: str, hook_command: str, command: str, origin: str = "PATH") -> tuple[int, str]:
     """Run the hook command string exactly as configured, with a tool call on stdin."""
     import os
 
@@ -112,7 +112,7 @@ def run_hook(shell: str, hook_command: str, command: str) -> tuple[int, str]:
     try:
         r = subprocess.run(
             [shell, "-c", hook_command], input=payload, capture_output=True, text=True,
-            timeout=60, env=hook_env(shell), check=False,
+            timeout=60, env=hook_env(shell, origin), check=False,
             encoding="utf-8", errors="replace",
         )
     except (OSError, subprocess.SubprocessError) as exc:
@@ -120,10 +120,13 @@ def run_hook(shell: str, hook_command: str, command: str) -> tuple[int, str]:
     return r.returncode, r.stderr.strip()
 
 
-def hook_env(shell: str) -> dict[str, str]:
-    """The hook's environment. With an sh found outside PATH, its folder and Git's usr/bin
-    go first on PATH so the launcher's tools (dirname, ...) resolve as in Git Bash."""
+def hook_env(shell: str, origin: str = "PATH") -> dict[str, str]:
+    """The hook's environment. An sh from PATH runs with PATH as it is (as Claude Code
+    runs it). With an sh found outside PATH, its folder and Git's usr/bin go first on PATH
+    so the launcher's tools (dirname, ...) resolve as in Git Bash."""
     env = {**os.environ, "CLAUDE_PROJECT_DIR": str(ROOT)}
+    if origin == "PATH":
+        return env
     folder = Path(shell).parent
     git_root = folder.parent.parent if folder.name == "bin" and folder.parent.name == "usr" else folder.parent
     extra = [str(folder), str(git_root / "usr" / "bin")]
@@ -149,8 +152,8 @@ def guard_selfcheck() -> bool:
     print(f"hook: {hook_command}")
     print(f"sh: {shell} (from {origin})")
     print(f"interpreter: {guard_interpreter()}")
-    code_b, err_b = run_hook(shell, hook_command, PROBE_BLOCK)
-    code_a, err_a = run_hook(shell, hook_command, PROBE_ALLOW)
+    code_b, err_b = run_hook(shell, hook_command, PROBE_BLOCK, origin)
+    code_a, err_a = run_hook(shell, hook_command, PROBE_ALLOW, origin)
     ok_b = code_b == 2 and "Blocked by .claude/hooks/guard.py" in err_b
     ok_a = code_a == 0
     print(f"probe `{PROBE_BLOCK}`: {'refused (ok)' if ok_b else f'NOT REFUSED (exit {code_b}): {err_b[:200]}'}")
@@ -254,11 +257,34 @@ def ingest() -> None:
 
 
 BOARD_NOT_FOUND = "board not found (HTTP 404)"  # backend/app/ingest/sources/base.py
+GONE_AFTER_DAYS = 3  # GONE_AFTER_NOT_FOUND_DAYS in backend/app/ingest/runner.py (keep in step)
+
+
+def describe_not_found(rows: str) -> list[str]:
+    """Lines for psql rows `source:board|gone|not_found_days|expired` (empty fields as '')."""
+    gone, pending = [], []
+    for line in rows.splitlines():
+        board, is_gone, days, expired = (line.split("|") + ["", "", "", ""])[:4]
+        if is_gone == "true":
+            gone.append(f"{board} ({expired or 0} jobs expired this run)")
+        elif days in ("", "?"):
+            pending.append(f"{board} (no day count yet)")
+        else:
+            pending.append(f"{board} (day {days} of {GONE_AFTER_DAYS})")
+    lines = []
+    if gone:
+        lines.append(
+            f"  BOARDS GONE (HTTP 404 on {GONE_AFTER_DAYS}+ dates; fix or remove the config entry): "
+            + ", ".join(gone)
+        )
+    if pending:
+        lines.append("  boards returning HTTP 404: " + ", ".join(pending))
+    return lines
 
 
 def boards_not_found() -> None:
     """The last run's boards that returned HTTP 404: gone ones (jobs expired; fix or
-    remove the config entry) and ones on their way (day N of the 3-day streak)."""
+    remove the config entry) and ones on their way (day N of the streak)."""
     q = (
         "select r.source || ':' || (f->>'board'), coalesce(f->>'gone', ''), "
         "coalesce(f->>'not_found_days', '?'), coalesce(f->>'expired', '') "
@@ -269,17 +295,8 @@ def boards_not_found() -> None:
     code, out = sh("docker", "exec", "jobmatch-db-1", "psql", "-U", "jobmatch", "-d", "jobmatch", "-Atc", q)
     if code != 0 or not out:
         return
-    gone, pending = [], []
-    for line in out.splitlines():
-        board, is_gone, days, expired = (line.split("|") + ["", "", "", ""])[:4]
-        if is_gone == "true":
-            gone.append(f"{board} ({expired or 0} jobs expired this run)")
-        else:
-            pending.append(f"{board} (day {days} of 3)" if days != "?" else f"{board} (no day count yet)")
-    if gone:
-        print("  BOARDS GONE (HTTP 404 on 3+ days; fix or remove the config entry): " + ", ".join(gone))
-    if pending:
-        print("  boards returning HTTP 404: " + ", ".join(pending))
+    for line in describe_not_found(out):
+        print(line)
 
 
 def main() -> int:

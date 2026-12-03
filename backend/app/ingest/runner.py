@@ -112,13 +112,15 @@ INCOMPLETE = "incomplete: "
 # in a row (the current one included) is logged as an error: jobs past the cap may be
 # closed and never expire until a complete fetch.
 INCOMPLETE_ALERT_RUNS = 3
-# A board whose own URL returns HTTP 404 on this many different days (dates in
+# A board whose own URL returns HTTP 404 on this many calendar dates (in
 # INGEST_CRON_TIMEZONE, the current run's included), with every run of its source in
 # between also a 404 for it, is gone: its jobs expire, and it no longer counts as a failed
-# board. Several runs on one day count as one day, so a burst of manual runs cannot expire
-# a board. Only a 404 counts; a timeout, a 5xx or a successful fetch ends the streak, and
-# so does a run that recorded no failures (interrupted, or its store failed). The board
-# stays configured and is still fetched, so it revives if it comes back.
+# board. Several runs on one date count once, so a burst of manual runs on one date cannot
+# expire a board. Dates, not 24 h periods: runs at 23:55, 00:05 and the next 03:00 are 3
+# dates, so the shortest path to gone is about 27 h; on the daily cron it is 3 days. Only
+# a 404 counts; a timeout, a 5xx or a successful fetch ends the streak, and so does a run
+# that recorded no failures (interrupted, or its store failed). The board stays configured
+# and is still fetched, so it revives if it comes back.
 GONE_AFTER_NOT_FOUND_DAYS = 3
 # How many of the source's past runs the streak looks back over (several a day at most).
 NOT_FOUND_LOOKBACK_RUNS = 60

@@ -104,7 +104,9 @@ async def ingest(
             http,
             embedder,
             COMPANIES,
-            settings or get_settings(),
+            # The 404 streak counts dates in this zone: pinned, so a local .env cannot
+            # move them (CI has none).
+            settings or get_settings().model_copy(update={"ingest_cron_timezone": "Asia/Kolkata"}),
             sources=sources,
             adapters=adapters,
             now=now,
