@@ -10,7 +10,7 @@ Contents: [1. High-level design](#1-high-level-design) ·
 [4. Evaluation and judges](#4-evaluation-and-judges) ·
 [5. Accounts and encryption](#5-accounts-and-encryption) ·
 [6. Failure modes and operations](#6-failure-modes-and-operations) ·
-[7. Scaling notes](#scaling-notes) · [8. Key trade-offs](#8-key-trade-offs)
+[7. Scaling notes](#7-scaling-notes) · [8. Key trade-offs](#8-key-trade-offs)
 
 ## 1. High-level design
 
@@ -52,9 +52,9 @@ flowchart TB
     P["Stored profile<br/>(decrypted per request)"] --> R["Dealbreakers → SQL<br/>+ ruled-out list"]
     R --> H["BM25 top 100 ∥<br/>pgvector top 100"]
     H --> RRF["RRF k=60"]
-    RRF --> RS["Personalised<br/>re-score"]
-    RS --> CE["Cross-encoder<br/>top 10 @ 128 tokens"]
-    CE --> EX["Explanation:<br/>reasons, gaps"]
+    RRF --> CE["Cross-encoder<br/>fused top 10 @ 128 tokens"]
+    CE --> RS["Personalised re-score<br/>(includes the rerank score)"]
+    RS --> EX["Explanation:<br/>reasons, gaps"]
     EX -.->|"separate call,<br/>50/user/day"| L["LLM one-line summary<br/>(Groq, personal)"]
   end
 
@@ -65,9 +65,9 @@ flowchart TB
 
 | Store | Holds | Notes |
 |---|---|---|
-| Postgres `jobs` | one row per posting: normalised fields, `search_text`, `embedding vector(384)`, `content_hash`, `embedded_hash`, `status`, `duplicate_of`, `alternate_sources`, `eligibility_source` | Unique `(source, source_id)`; HNSW (cosine) on `embedding`; GIN on skills and regions |
-| Postgres `companies`, `ingest_runs` | configured boards; one row per source per run, with counts and per-board failures | `ingest_runs` feeds `/status`, freshness and the gone-board rule |
-| Postgres user tables | `users`, `refresh_tokens`, `candidate_profiles`, `job_feedback` | Every user-owned table has a cascading `user_id`; profile and feedback data are ciphertext |
+| Postgres `jobs` | one row per posting: normalised fields, `search_text`, `embedding vector(384)`, `content_hash`, `embedded_hash`, `status`, `duplicate_of`, `alternate_sources`, `eligibility_source` | Unique `(source, source_id)`; HNSW (cosine) on `embedding`; GIN on skills and work countries |
+| Postgres `companies`, `ingest_runs` | configured boards; one row per source per run, with counts and per-board failures | `ingest_runs` feeds `GET /api/v1/jobs/freshness`, `/readyz` and the gone-board rule |
+| Postgres user tables | `users`, `refresh_tokens`, `candidate_profiles`, `job_feedback`, `background_tasks` | Every user-owned table has a cascading `user_id`; profile and feedback data are ciphertext |
 | Postgres `llm_cache` | LLM responses keyed by prompt version, model and input hash | No user id |
 | Redis | queue, counters, lock, BM25 version, short-lived response cache | AOF persistence (Phase 3b) |
 | Volume (BM25 dir) | the `bm25s` index files | Written atomically; the API hot-swaps on a version change |
@@ -78,11 +78,13 @@ Code: `backend/app/ingest/` (`runner.py` is the whole run, in order).
 
 **Sources.** Only official feeds and public endpoints:
 
-- Company ATS boards: Greenhouse, Lever, Ashby, SmartRecruiters, Workable and Recruitee.
+- Company ATS boards: Greenhouse, Lever, Ashby, SmartRecruiters and Workable. A Recruitee
+  adapter exists, but no Recruitee board is configured yet.
   The hand-picked boards are in `companies.yaml`; boards found by `make discover` are in
   `companies_discovered.yaml`. Discovery draws on Y Combinator companies (yc-oss),
   Elevation Capital's portfolio and the Common Crawl index, and a board is accepted only
-  if it is live with at least one job open to a candidate in India.
+  if it is live and at least 5% of its jobs, or at least 20, are open to a candidate in
+  India (`MIN_INDIA_SHARE`, `MIN_INDIA_JOBS` in `discover.py`).
 - Feeds: Himalayas, Remotive, and the Adzuna search API (India).
 
 Sites whose terms prohibit automated access are not used
@@ -106,7 +108,7 @@ boards and 10,185 postings fetched, and Himalayas 387 pages and 7,705 postings
 3. **Upsert** on `(source, source_id)`, comparing content hashes to tell new, updated and
    unchanged postings apart.
 4. **Expire and age.** A posting missing from 2 consecutive successful fetches of its
-   board expires. One unchanged for 45 days is `stale`. Only complete fetches count
+   board expires (Adzuna, a search API, expires postings by days unseen instead). One unchanged for 45 days is `stale`. Only complete fetches count
    misses (see §6).
 5. **Strip boilerplate.** Paragraphs found in 30% or more of a company's distinct
    descriptions (about-us, benefits, EEO text) are removed, for companies with at least 5.
@@ -142,12 +144,13 @@ Code: `backend/app/retrieval/`, `backend/app/ml/`. Settings: `app/core/config.py
 2. **Candidates.** BM25 (bm25s, masked to the allowed ids) and pgvector HNSW with an
    iterative index scan under the same `WHERE`, top 100 each.
 3. **Fusion.** Reciprocal rank fusion, k = 60.
-4. **Personalised re-score** of the fused candidates (skills, years, preferences).
-5. **Cross-encoder rerank** of the head, as a cascade: jobs past the head follow in fused
-   order. There are two profiles ([ADR 0003](decisions/0003-rerank-profiles.md)):
+4. **Cross-encoder rerank** of the fused head, as a cascade: jobs past the head follow in
+   fused order. There are two profiles ([ADR 0003](decisions/0003-rerank-profiles.md)):
    - `interactive`: top 10 at 128 tokens a pair, used by `POST /search`.
    - `digest`: top 30 at 256, reserved for an offline daily list. No worker job builds
      that list yet; the matches screen calls search with the stored profile.
+5. **Personalised re-score**: a weighted score of the rerank logit (weight 0.6,
+   `search_weight_rerank`), skills, experience and preferences orders the final list.
 6. **Explanation** from structured fields only: matched and missing skills, years against
    the level, preference matches, and the ruled-out rules.
    - `POST /search/explanation` adds one LLM sentence (Groq `openai/gpt-oss-20b`,
@@ -157,7 +160,8 @@ Code: `backend/app/retrieval/`, `backend/app/ml/`. Settings: `app/core/config.py
 **Latency.** Interactive, one search at a time: p50 292 ms, p95 331 ms on an 11,531-job
 pool, of which the rerank stage is 234 / 265 ms. Without rerank: 62 / 75 ms. Source:
 [bench/search-2026-11-24.md](bench/search-2026-11-24.md), "Phase 4 candidates". The
-reranker dominates, so the API is CPU-bound under load (§7).
+reranker dominates a single search; under load it is likely what makes the API CPU-bound
+(an inference, not a measurement: see [Scaling notes](#7-scaling-notes)).
 
 ## 4. Evaluation and judges
 
@@ -182,7 +186,7 @@ Code: `backend/app/eval/`. Design and results: [eval/README.md](../eval/README.m
 - **Judge input.** The judges found a truncation bug: the description was cut in 764 of
   1,000 pairs, often before the experience requirement. It was fixed (input v3) and the
   affected pairs were re-judged ([report §4](../eval/report.md)).
-- **CI gate.** `make eval` runs in CI's Docker job. It loads a committed reduced corpus:
+- **CI gate.** `make eval` (the same gate command runs in CI's Docker job). It loads a committed reduced corpus:
   the 1,014 jobs any variant ranked, plus 3,000 distractors (17 MB, sha256 manifest). It
   runs query-mode search with the real models and fails if any gated variant's NDCG@10
   drops more than 0.02 below `eval/gate/baseline.json`. It is a regression signal only;
@@ -237,24 +241,25 @@ fresh and correct anyway. Source: the [decision log](decisions/log.md), 2026-12-
 
 | Failure | What happens |
 |---|---|
-| Container or host restart | `restart: unless-stopped` on `db`, `redis`, `api`, `worker` (added after the worker stayed down from 2026-11-29 until 2026-12-03). The trade-off: after a boot, the API loads its models and the worker may start an ingest unasked. |
+| Container or host restart | `restart: unless-stopped` on `db`, `redis`, `api`, `worker` (added after the worker stayed down from 2026-11-29 until 2026-12-02). The trade-off: after a boot, the API loads its models and the worker may start an ingest unasked. |
 | Missed 03:00 slot (laptop off or asleep) | On start the worker enqueues one **catch-up ingest** if there has been no successful ingest, the last success is over 24 h old, or the last success finished before the most recent scheduled slot. It uses a fixed job id, so restarts cannot queue two. A catch-up, or a retry of a job whose worker died, skips itself if a run already succeeded since that slot. |
 | Two ingests at once | A Redis lock (SET NX with a random token, TTL 600 s, refreshed every TTL/3) covers the cron, the catch-up and manual runs. A dead worker's lock expires within one TTL, and a catch-up that finds the lock held is deferred past the TTL. |
-| Ingest silently stopped | `/readyz` (informational, never 503) and `/status` flag the pool as **stale** when no ingest has succeeded for 26 h (`INGEST_STALE_ALERT_HOURS`). It logs only when that state changes. `/metrics` exposes `ingest_last_success_timestamp_seconds`, and every search response carries `pool.updated_at`. |
+| Ingest silently stopped | `/readyz` (a stale pool never makes it fail) and `GET /api/v1/jobs/freshness` report the pool as **stale** when no ingest has succeeded for 26 h (`INGEST_STALE_ALERT_HOURS`). It logs only when that state changes. `/metrics` exposes `ingest_last_success_timestamp_seconds`, and every search response carries `pool.updated_at`. |
 | A fetch stops early (page cap, a page still failing after retries, SmartRecruiters' 2,000-posting cap) | The postings fetched are kept, but the fetch is marked incomplete and counts **no misses**, so nothing expires because it was not reached. The source finishes `partial`. Three incomplete runs of a source in a row log an error. |
 | A board is gone | **The 3×404 rule:** a board whose own list URL returns HTTP 404 on 3 distinct days in a row (only 404, only the first page, with no other outcome in between) is gone. Its jobs expire, it is reported as `gone`, and it no longer counts as a failed board. Counting days, not runs, means a burst of manual runs cannot expire a board. |
 | A board removed from the config | It is no longer fetched, and its jobs expire on the next run of its source. Expiring more than 200 at once logs a warning, in case a companies file went missing. |
 | Rate limits from a source | Retries with backoff and `Retry-After`. Requests and 429s are logged per source per run. Himalayas has an optional key, paced at one request a second. |
 | LLM provider down or rate-limited | Retry with jittered backoff, then the next allowed provider. If none is left, `LLMUnavailableError` and the feature degrades: search still returns its structured explanation without the sentence. |
 | Encryption key missing or wrong | Saving and reading profiles answers 503 `storage_unavailable` (no key) or 500 `stored_data_unreadable` (wrong key). Nothing is written unencrypted, and logins still work. |
-| Data loss | `make backup` (pg_dump) runs before anything that changes data, and a nightly backup cron runs at 02:30 IST. `make backup-check` restores the newest backup into a scratch database and compares row counts. |
+| Data loss | `make backup` (pg_dump) is run by hand before anything that changes data (a working rule, not enforced), and a nightly backup cron runs at 02:30 IST. `make backup-check` restores the newest backup into a scratch database and compares row counts. |
 
-## Scaling notes
+## 7. Scaling notes
 
 **Today: one node.** Everything runs in Docker Compose on one laptop (Ryzen 7 7445HS,
 15 GB RAM, Docker's WSL2 VM capped at 6 GB). Measured there:
 
-- Interactive search, one at a time: 331 ms p95 ([bench](bench/search-2026-11-24.md)).
+- Interactive search, one at a time, in-process with no HTTP, on an 11,531-job pool:
+  331 ms p95 ([bench](bench/search-2026-11-24.md)).
 - Under load, 3 uvicorn workers × 4 threads: p50 698 ms with 4 searches in flight and
   1,376 ms with 10, 5.72 and 5.47 searches/s ([load test](bench/load-2026-11-24.md)).
 - A full ingest: 1,921.8 s, peak RSS 1,090 MiB
@@ -295,7 +300,7 @@ None of the following has been built or measured. It is the plan for each tier.
   limit, [free-tier.md](free-tier.md)), so they need a paid tier or a self-hosted model.
   The per-user daily quota already bounds the cost.
 - Ops: managed Redis, central logs, and alerting on the stale-ingest metric rather than a
-  manual `/status`.
+  maintainer's manual `/status` check.
 
 ## 8. Key trade-offs
 

@@ -22,7 +22,7 @@ offline evaluation harness that measures each ranking stage.
 ```mermaid
 flowchart LR
   subgraph Sources["Official job APIs"]
-    ATS["Company ATS boards<br/>Greenhouse · Lever · Ashby<br/>SmartRecruiters · Workable · Recruitee"]
+    ATS["Company ATS boards<br/>Greenhouse · Lever · Ashby<br/>SmartRecruiters · Workable"]
     Feeds["Himalayas · Remotive · Adzuna (IN)"]
   end
 
@@ -42,8 +42,8 @@ flowchart LR
   subgraph Search["Search (FastAPI)"]
     Filter["Dealbreakers<br/>as SQL"]
     Hybrid["BM25 ∥ vector<br/>→ RRF (k=60)"]
-    Rerank["Cross-encoder rerank<br/>10@128 interactive"]
-    Rescore["Personalised re-score"]
+    Rerank["Cross-encoder rerank<br/>fused top 10 @ 128 tokens"]
+    Rescore["Personalised re-score<br/>(includes the rerank score)"]
     Explain["Explanation<br/>reasons · gaps · ruled out"]
   end
 
@@ -55,7 +55,7 @@ flowchart LR
   Norm --> Elig --> Strip --> Emb --> Dedup
   Dedup --> PG
   Dedup -->|"rebuilt after each ingest"| BM25
-  Filter --> Hybrid --> Rescore --> Rerank --> Explain
+  Filter --> Hybrid --> Rerank --> Rescore --> Explain
   PG --> Filter
   BM25 --> Hybrid
   Explain --> LLM
@@ -79,12 +79,13 @@ snapshot of **23,705 searchable jobs**, with 95% bootstrap CIs over profiles. So
 | Full pipeline vs keyword search (BM25) | NDCG@10 **0.462 → 0.575**, paired difference **+0.112 [+0.053, +0.172]**, p=0.002 (about 24% relative) |
 | Hybrid retrieval (BM25 + vector, RRF) vs keyword | 0.462 → 0.556, **+0.094 [+0.047, +0.144]**; holds under all three LLM judges and their majority |
 | Agreement between three LLM judges (Gemini, Groq gpt-oss-120b, Claude) | weighted kappa **0.72–0.79** on 120 blind pairs (agreement between LLM judges, not with people) |
-| Interactive rerank setting, chosen by a pre-registered rule | 10 candidates @128 tokens, **331 ms p95** per search ([docs/bench/search-2026-11-24.md](docs/bench/search-2026-11-24.md), one search at a time, 11,531-job pool, one laptop); misses the 300 ms target |
+| Interactive rerank setting, chosen by a pre-registered rule | 10 candidates @128 tokens, **331 ms p95** per search ([docs/bench/search-2026-11-24.md](docs/bench/search-2026-11-24.md): in-process, no HTTP, one search at a time, 11,531-job pool, one laptop); misses the 300 ms target |
 | Relevance judgments | 1,000 LLM-judged pairs; every compared variant's top 10 fully judged |
 
 What did **not** work, stated as plainly: in query mode the personalised re-score is not
 shown to help (NDCG@10 −0.040 [−0.100, +0.013], no clear difference). In profile mode
-(no typed search, as in the daily digest) no stage is shown better than keyword search.
+(no typed search, as in the daily digest), on NDCG@10 under Gemini's labels, no stage is
+shown better than keyword search.
 The full list is in [docs/claims.md](docs/claims.md) under "Claims we will not make".
 
 ## How it's built
@@ -117,19 +118,28 @@ The full list is in [docs/claims.md](docs/claims.md) under "Claims we will not m
 Needs Docker Desktop (or Docker Engine with Compose v2). From the repo root:
 
 ```sh
-docker compose up -d --build                                    # the stack; runs migrations
-docker compose run --rm ingest python -m app.ingest.cli run     # first ingest (or: make ingest)
+docker compose up -d --build      # the whole stack; migrations run first
+docker compose logs -f worker     # follow the first ingest
 ```
 
-A full first ingest fetches every source and embeds every job on CPU, so it takes a while.
-For example, a full run on 2026-12-02 took 1,921.8 s with 2,948 jobs to embed
-([docs/bench/ingest-full-sweep-2026-12-02.md](docs/bench/ingest-full-sweep-2026-12-02.md)).
-After that the worker re-ingests daily at 03:00 India time.
+The pool starts empty. When the worker starts and finds no successful ingest, it starts
+one by itself (a catch-up), and after that it ingests daily at 03:00 India time. The first
+ingest fetches every source and embeds every job on CPU, so it takes a while. No
+first ingest has been timed; the closest measurements are:
+
+- re-embedding a 12,382-job pool took 50.5 minutes on 2026-11-21
+  ([docs/embedding-text-v2.md](docs/embedding-text-v2.md));
+- a routine daily run on 2026-12-02, which embedded only the 2,948 changed jobs, took
+  1,921.8 s ([docs/bench/ingest-full-sweep-2026-12-02.md](docs/bench/ingest-full-sweep-2026-12-02.md)).
+
+A manual `make ingest` while that run holds the ingest lock prints `not started` and
+exits; that is the lock working.
 
 | Service | URL |
 |---|---|
-| App | <http://localhost:3000> |
+| App | <http://localhost:3000> (create an account at <http://localhost:3000/register>) |
 | API docs (OpenAPI) | <http://localhost:8000/docs> |
+| Pool freshness | <http://localhost:8000/api/v1/jobs/freshness> |
 | Prometheus | <http://localhost:9090> |
 | Grafana (admin / admin) | <http://localhost:3001>, dashboard "JobMatch API" |
 
@@ -142,37 +152,63 @@ No `.env` is needed to start: every setting has a development default in
 - `ADZUNA_APP_ID` / `ADZUNA_APP_KEY` and `HIMALAYAS_API_KEY` (optional) for those sources.
 
 Tests, lint and types: `make test`, `make lint`, `make typecheck`, `make fe-check`;
-the eval gate: `make eval`. On Windows, `make` is `winget install ezwinports.make`.
+the eval gate: `make eval`. Pre-commit hooks (ruff, mypy, whitespace, private-key and
+`.env` guards): `uvx pre-commit install`.
 
 <details>
-<summary>All make targets and the command each one runs</summary>
+<summary>Common make targets, each with the command it runs (so make is optional)</summary>
 
 | make | Command |
 |---|---|
 | `make up` | `docker compose up -d --build` |
+| `make down` | `docker compose down` |
+| `make reset` | `docker compose down -v` (deletes all data) |
 | `make ps` | `docker compose ps -a` |
 | `make logs` | `docker compose logs -f api worker` |
-| `make test` | fast backend tests (not `slow`), 4 in parallel, on the working tree mounted into the api image; the tree's hash is checked in the container |
-| `make test-all` | every backend test with coverage, as CI |
-| `make lint` / `make typecheck` | ruff (check and format) / mypy, in the api image |
-| `make fe-check` | `npm --prefix frontend run lint && npm --prefix frontend run typecheck && npm --prefix frontend run build` |
+| `make test` | `docker compose run --rm -v ./backend/app:/app/app -v ./backend/tests:/app/tests -v ./backend/alembic:/app/alembic -v ./backend/pyproject.toml:/app/pyproject.toml -v ./backend/alembic.ini:/app/alembic.ini -e JOBMATCH_TEST_TREE_HASH=$(sh backend/scripts/tree_hash.sh) api pytest -n 4 -m "not slow"` (fast tests, parallel, on the working tree: the code is mounted and its hash checked in the container; without the variable the check is skipped, but the mounts still matter) |
+| `make test-all` | `docker compose run --rm -v ./backend/app:/app/app -v ./backend/tests:/app/tests -v ./backend/alembic:/app/alembic -v ./backend/pyproject.toml:/app/pyproject.toml -v ./backend/alembic.ini:/app/alembic.ini -e JOBMATCH_TEST_TREE_HASH=$(sh backend/scripts/tree_hash.sh) api pytest -n 4 --cov=app --cov-report=term-missing` (everything, as CI) |
+| `make lint` | `docker compose run --rm --no-deps -v ./backend/app:/app/app -v ./backend/tests:/app/tests -v ./backend/alembic:/app/alembic -v ./backend/pyproject.toml:/app/pyproject.toml -v ./backend/alembic.ini:/app/alembic.ini -v ./backend/scripts:/app/scripts api sh -c "ruff check . && ruff format --check ."` |
+| `make typecheck` | `docker compose run --rm --no-deps -v ./backend/app:/app/app -v ./backend/tests:/app/tests -v ./backend/alembic:/app/alembic -v ./backend/pyproject.toml:/app/pyproject.toml -v ./backend/alembic.ini:/app/alembic.ini -v ./backend/scripts:/app/scripts api mypy app tests scripts` |
 | `make migrate` | `docker compose run --rm migrate` |
-| `make openapi` | export the OpenAPI schema and regenerate the frontend's API types |
+| `make openapi` | `docker compose run --rm --no-deps -T api python -m scripts.export_openapi > frontend/openapi.json && npm --prefix frontend run gen:api` |
+| `make fe-check` | `npm --prefix frontend run lint && npm --prefix frontend run typecheck && npm --prefix frontend run build` |
 | `make ingest` | `docker compose run --rm ingest python -m app.ingest.cli run` |
 | `make ingest-embed` | `docker compose run --rm ingest python -m app.ingest.cli embed` |
 | `make ingest-report` | `docker compose run --rm --no-deps ingest python -m app.ingest.cli report --country IN` |
 | `make check-boards` | `docker compose run --rm --no-deps ingest python -m app.ingest.cli check-boards` |
 | `make bm25` | `docker compose run --rm ingest python -m app.ingest.cli bm25` |
-| `make bench-search` | search latency per stage, into `docs/bench/` |
-| `make discover SOURCE=yc` | find new ATS boards (`yc`, `elevation`, `commoncrawl`) |
-| `make eval` | the CI regression gate (reduced corpus, NDCG@10); `make eval FULL=1` for the full report |
-| `make backup` / `make backup-check` | `pg_dump` into `backups/` (gitignored) / restore the newest into a scratch database and compare row counts |
-| `make down` / `make reset` | `docker compose down` / `docker compose down -v` (**deletes all data**) |
+| `make bench-search` | `docker compose run --rm -e EMBEDDING_THREADS=4 -v ./docs/bench:/out ingest python -m scripts.bench_search --out /out` |
+| `make discover SOURCE=yc` | `docker compose run --rm -v ./backend/app/ingest/data:/app/app/ingest/data -v ./docs/bench:/out ingest python -m app.ingest.discover yc --report-dir /out` (also `elevation`, `commoncrawl`) |
+| `make eval` | `MSYS_NO_PATHCONV=1 docker compose run --rm --no-deps -v ./backend/app:/app/app api python -m app.eval.cli gate` (the CI regression gate; `make eval FULL=1` writes the full report from the frozen snapshot) |
+| `make dedup-review` | `docker compose run --rm --no-deps -v ./docs/bench:/out ingest python -m scripts.dedup_review --out /out/dedup-review.md` |
+| `make backup` | `sh ops/backup.sh backup` (pg_dump custom format into `backups/`, gitignored) |
+| `make backup-check` | `sh ops/backup.sh check` (restore the newest backup into a scratch database and compare row counts) |
 
-The exact command for every target is in the [Makefile](Makefile). Tests use a separate
-`jobmatch_test` database and Redis db 15, and no test calls a real LLM or the network.
+Tests use their own databases (`jobmatch_test`, or `jobmatch_test_gwN` per parallel
+worker) and Redis dbs 15 down to 12, so they never touch development data. No test calls
+a real LLM or the network. The eval and labelling targets (`eval-final`, `judge`,
+`cowork-*` and others) are in the [Makefile](Makefile) and [eval/README.md](eval/README.md).
 
 </details>
+
+### Developing on Windows
+
+- `make` is not built in: `winget install ezwinports.make`, and run the targets from
+  **Git Bash** (test, lint, typecheck and eval targets need a POSIX `sh`). Or run the
+  commands above directly.
+- The repo works from a path containing spaces, and `.gitattributes` forces LF line
+  endings because all code runs in Linux containers.
+- **Cap WSL2 memory** so Docker cannot starve Windows; the project's budget assumes 6 GB.
+  In `%UserProfile%\.wslconfig`:
+
+  ```ini
+  [wsl2]
+  memory=6GB
+  processors=4
+  swap=2GB
+  ```
+
+  Then run `wsl --shutdown` and restart Docker Desktop.
 
 ## Tech stack
 
@@ -181,7 +217,7 @@ The exact command for every target is in the [Makefile](Makefile). Tests use a s
 | Backend | Python 3.12, FastAPI, SQLAlchemy 2 + psycopg 3, Alembic, Pydantic |
 | Data | Postgres 16 + pgvector (HNSW), Redis (arq queue, rate limits, locks) |
 | Retrieval | bm25s, `bge-small-en-v1.5` embeddings and a MiniLM-L-6 cross-encoder, both ONNX on onnxruntime (CPU, no PyTorch at runtime) |
-| LLMs | Groq (`openai/gpt-oss-20b` for match summaries), Gemini and Groq as eval judges, Ollama as a local fallback |
+| LLMs | Groq (`openai/gpt-oss-20b` for match summaries), Gemini, Groq and Claude (Cowork) as eval judges, Ollama as a local fallback |
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, openapi-fetch with types generated from OpenAPI; Vitest + axe-core tests |
 | Ops | Docker Compose, Prometheus + Grafana, JSON logs with request ids, GitHub Actions |
 
@@ -205,10 +241,20 @@ The exact command for every target is in the [Makefile](Makefile). Tests use a s
 
 Plan and briefs: [PLAN.md](PLAN.md), [docs/briefs/](docs/briefs/).
 
+## Data sources and credits
+
+- Company list: Y Combinator companies from the open [yc-oss](https://yc-oss.github.io/api/)
+  dataset. Job data comes from each company's public ATS board and the Himalayas,
+  Adzuna and Remotive APIs. Jobs from feeds show their source with a link back
+  ("Source: Remotive", "Source: Himalayas", Adzuna), as their terms require.
+- The text near-duplicate approach and the refuse-rather-than-guess salary parsing are
+  borrowed from [hireplz](https://github.com/nishant-Tiwari24/hireplz) (MIT); the code is
+  our own.
+
 ## Known limitations
 
 - Single node, one laptop: every latency number comes from that machine
-  ([docs/system-design.md](docs/system-design.md#scaling-notes)).
+  ([docs/system-design.md](docs/system-design.md#7-scaling-notes)).
 - The chosen interactive rerank setting misses the 300 ms p95 target (331 ms). Faster
   rerankers are the next candidates ([ADR 0003](docs/decisions/0003-rerank-profiles.md)).
 - Relevance is LLM-judged only. 25 fictional profiles and one snapshot are a small
