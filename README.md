@@ -262,3 +262,14 @@ Plan and briefs: [PLAN.md](PLAN.md), [docs/briefs/](docs/briefs/).
   ("Remote") stays unknown unless another field or the description decides it.
 - Sources that prohibit automated access (LinkedIn, Indeed, Naukri and others) are not
   used: [docs/out-of-scope.md](docs/out-of-scope.md).
+
+## License
+
+License: MIT. See [LICENSE](LICENSE).
+
+## Author
+
+Built by Dev Mittal: [LinkedIn](https://www.linkedin.com/in/dev-mittal-99bb17302) ·
+[GitHub](https://github.com/Devvv2607)
+
+Open to AI/ML and data roles; happy to walk through the design or the evaluation.
