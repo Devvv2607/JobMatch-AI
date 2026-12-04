@@ -139,7 +139,6 @@ exits; that is the lock working.
 |---|---|
 | App | <http://localhost:3000> (create an account at <http://localhost:3000/register>) |
 | API docs (OpenAPI) | <http://localhost:8000/docs> |
-| Pool freshness | <http://localhost:8000/api/v1/jobs/freshness> |
 | Prometheus | <http://localhost:9090> |
 | Grafana (admin / admin) | <http://localhost:3001>, dashboard "JobMatch API" |
 
@@ -243,10 +242,10 @@ Plan and briefs: [PLAN.md](PLAN.md), [docs/briefs/](docs/briefs/).
 
 ## Data sources and credits
 
-- Company list: Y Combinator companies from the open [yc-oss](https://yc-oss.github.io/api/)
-  dataset. Job data comes from each company's public ATS board and the Himalayas,
-  Adzuna and Remotive APIs. Jobs from feeds show their source with a link back
-  ("Source: Remotive", "Source: Himalayas", Adzuna), as their terms require.
+- Company list: Y Combinator companies from the public [yc-oss](https://yc-oss.github.io/api/)
+  dataset (factual fields only; the repository has no licence file). Job data comes
+  from each company's public ATS board and the Himalayas, Adzuna and Remotive APIs. Every job links back to its source ("View on Remotive",
+  "View on Himalayas", "View on Adzuna"), as the feeds' terms require.
 - The text near-duplicate approach and the refuse-rather-than-guess salary parsing are
   borrowed from [hireplz](https://github.com/nishant-Tiwari24/hireplz) (MIT); the code is
   our own.
