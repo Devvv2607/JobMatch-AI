@@ -3,8 +3,6 @@ input, embed, dedup, rebuild the BM25 index."""
 
 import asyncio
 import logging
-import resource
-import sys
 import time
 import uuid
 from collections.abc import Mapping, Sequence
@@ -19,6 +17,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
+from app.core.memory import peak_rss_mib
 from app.core.redis import redis
 from app.ingest.companies import CompanyEntry, CompanyIndex, sync_companies
 from app.ingest.dedup import deduplicate, text_rules
@@ -137,12 +136,6 @@ class HttpCounts:
         self.requests += 1
         if response.status_code == 429:
             self.rate_limited += 1
-
-
-def peak_rss_mib() -> int:
-    """This process's peak resident memory so far, in MiB (logged after each stage)."""
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return round(peak / (1024 * 1024 if sys.platform == "darwin" else 1024))
 
 
 @dataclass

@@ -13,7 +13,7 @@ section 5).
 | Last activity | `users.last_active_at` | Timestamp | The account is deleted |
 | Profile: field, skills, years, preferences, dealbreakers | `candidate_profiles.data_encrypted` | AES-256-GCM ciphertext | "Delete my data", account deletion, or 12 months without sign-in |
 | Saved and hidden jobs, with the reason and note | `job_feedback.data_encrypted` | AES-256-GCM ciphertext, one row per job | The same |
-| Match explanation sentences | Postgres `llm_cache` | Plain model output (may name skills); no user id, input not stored | No expiry; not reached by deletion (see below) |
+| Match explanation sentences | Postgres `llm_cache` | Plain model output (may name skills); no user id, input not stored | 30 days (not served after, deleted daily at 03:10); not reached by deletion (see below) |
 | Cached search responses | Redis `search:v2:<user id>:*` | Plain JSON, **only for searches that send their own profile** (the eval harness). A search with the stored profile is never cached | `SEARCH_CACHE_SECONDS` (default 300 s), or deletion |
 
 **No profile field is stored in plain text** (owner decisions, 2026-12-03). In Postgres
@@ -141,8 +141,10 @@ goes to Groq or a local model, never to Gemini.
   `data_class="personal"`.
 - **Its answers are cached in Postgres** (`llm_cache`), keyed by a hash of the prompt and
   input. The row holds the model's sentence, never the input. The table is shared and has
-  no user id, so deletion does not remove these sentences, and they don't expire. A
-  sentence can mention the user's skills (for example "Your Python and SQL match…").
+  no user id, so deletion does not remove these sentences. They expire after 30 days
+  (`LLM_CACHE_MAX_AGE_DAYS`): an older row is never served, and a daily job at 03:10
+  deletes it. A sentence can mention the user's skills (for example "Your Python and SQL
+  match…").
 - 5c-2 (resume parsing) adds more personal calls; they will be listed here.
 
 ## A salary currency that leaves the rate table

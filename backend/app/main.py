@@ -5,13 +5,14 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, fx, health, jobs, me, profile, search, tasks
+from app.api import auth, fx, health, jobs, me, profile, resumes, search, tasks
 from app.core.config import get_settings
 from app.core.db import engine
 from app.core.errors import install_error_handlers
 from app.core.llm.availability import check_configured_models
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
+from app.core.queue import close_queue
 from app.core.redis import redis
 
 
@@ -23,6 +24,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     model_check.cancel()
     # Graceful shutdown: uvicorn has stopped accepting requests and drained in-flight ones.
     await search.close_search_resources()
+    await close_queue()
     await engine.dispose()
     await redis.aclose()
 
@@ -45,6 +47,7 @@ def create_app() -> FastAPI:
     v1.include_router(jobs.router)
     v1.include_router(profile.router)
     v1.include_router(me.router)
+    v1.include_router(resumes.router)
     v1.include_router(fx.router)
     app.include_router(v1)
     app.include_router(health.router)
@@ -58,7 +61,13 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origin_list,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "X-Requested-With", "X-Request-ID"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "X-Requested-With",
+            "X-Request-ID",
+            "X-Filename",
+        ],
         expose_headers=["X-Request-ID", "Retry-After"],
         max_age=600,
     )

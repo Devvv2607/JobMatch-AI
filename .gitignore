@@ -58,3 +58,6 @@ eval/snapshots/*/bm25/
 eval/labels/*/pairs*.jsonl
 eval/labels/*/human*.jsonl
 eval/labels/*/judge*.jsonl
+
+# Synthetic resumes, generated at run time (app/eval/synthetic_resumes.py); never committed.
+eval/synthetic_resumes/

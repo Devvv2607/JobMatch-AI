@@ -12,6 +12,8 @@ x-backend: &backend
     - bm25data:/data/bm25
     # Phase 4 evaluation data (profiles, label sets): read and written by app/eval.
     - ./eval:/eval
+    # Uploaded resumes, encrypted, under random names (RESUME_STORAGE_DIR); never served.
+    - resumedata:/data/resumes
   environment: &backend-env
     ENVIRONMENT: ${ENVIRONMENT:-development}
     LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -152,7 +154,11 @@ services:
       - bm25data:/data/bm25
       # The daily backup (02:30 IST) writes here; same folder as `make backup`.
       - ./backups:/backups
+      - resumedata:/data/resumes
     command: ["arq", "app.worker.WorkerSettings"]
+    # Caps a runaway parse (a hostile PDF) or ingest (owner, 2026-12-04). The 03:00
+    # ingest peaked at 1,039 MiB RSS on 2026-12-04 (worker log, run 82644463).
+    mem_limit: 2g
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -239,6 +245,7 @@ services:
 
 volumes:
   bm25data:
+  resumedata:
   redisdata:
   pgdata:
   promdata:

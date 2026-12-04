@@ -77,6 +77,8 @@ class DeletionReport(BaseModel):
     profile: int = Field(description="Stored profiles removed (0 or 1)")
     feedback: int = Field(description="Saved / not-for-me marks removed")
     tasks: int = Field(description="Background task records removed")
+    resumes: int = Field(default=0, description="Uploaded resumes removed (pending and confirmed)")
+    resume_files: int = Field(default=0, description="Original resume files removed")
     other_rows: int = Field(description="Rows of any other kind removed")
     cached_items: int = Field(description="Cached searches, quotas and counters removed")
     account_deleted: bool

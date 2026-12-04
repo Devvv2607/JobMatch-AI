@@ -28,6 +28,27 @@ class Settings(BaseSettings):
     profile_encryption_previous_keys: SecretStr = SecretStr("")
     # Accounts with no sign-in or token refresh for this long are deleted (daily cron).
     inactive_account_days: int = Field(default=365, ge=30)
+    # llm_cache rows older than this are not served and are deleted daily (03:10).
+    llm_cache_max_age_days: int = Field(default=30, ge=1)
+
+    # Resume parsing (Phase 5c-2; docs/briefs/phase-5c.md, owner decisions §10).
+    # Encrypted originals live here (a Docker volume outside any web root).
+    resume_storage_dir: str = "/data/resumes"
+    resume_max_bytes: int = 5 * 1024 * 1024
+    resume_max_pages: int = 10
+    resume_max_chars: int = 60_000
+    # An unconfirmed parse, with its pending upload, is deleted after this many days.
+    resume_parse_expiry_days: int = Field(default=7, ge=1)
+    # Whole-job limits (text extraction plus the LLM call), by the user's consent choice.
+    resume_parse_timeout_groq_seconds: int = 60
+    resume_parse_timeout_local_seconds: int = 180
+    # A parse still `extracting` this long after it started failed (worker restart).
+    resume_parse_stale_minutes: int = 10
+    rate_limit_resume_uploads_per_minute: int = 3
+    rate_limit_resume_uploads_per_day: int = 10
+    rate_limit_resume_uploads_ip_per_minute: int = 10
+    rate_limit_resume_uploads_ip_per_day: int = 30
+
     access_token_ttl_seconds: int = 900
     refresh_token_ttl_seconds: int = 14 * 24 * 3600
     cookie_secure: bool = False

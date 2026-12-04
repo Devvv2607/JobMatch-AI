@@ -18,7 +18,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.redis import redis
-from app.models import BackgroundTask, User
+from app.models import BackgroundTask, Resume, ResumeParse, User
 from app.privacy.deletion import (
     COUNTER_PREFIXES,
     LOGIN_TABLES,
@@ -28,6 +28,11 @@ from app.privacy.deletion import (
 )
 from app.profile import store
 from app.profile.schemas import JobFeedbackItem, StoredProfile
+from app.resume import storage
+from app.resume import store as resume_store
+from app.resume.schemas import Item, Span
+from app.resume.store import ARQ_QUEUE
+from app.resume.user_settings import UserSettingsDoc, save_settings
 from tests.helpers import CSRF, bearer, register
 from tests.test_profile_api import PROFILE
 
@@ -69,12 +74,67 @@ async def _refresh_token(
     assert response.status_code == 200
 
 
+async def _settings(session: AsyncSession, client: httpx.AsyncClient, user: dict[str, Any]) -> None:
+    await save_settings(
+        session,
+        _uid(user),
+        UserSettingsDoc(parse_provider="groq", delete_original_after_parse=True),
+    )
+
+
+async def _upload(session: AsyncSession, user: dict[str, Any]) -> tuple[Resume, ResumeParse]:
+    return await resume_store.create_upload(
+        session,
+        redis,
+        _uid(user),
+        kind="pdf",
+        data=b"%PDF-1.7 fictional",
+        filename="resume.pdf",
+        provider="groq",
+    )
+
+
+async def _parse(session: AsyncSession, client: httpx.AsyncClient, user: dict[str, Any]) -> None:
+    """A pending upload with its queued parse, its job in the arq queue and a progress
+    key: what an unconfirmed parse leaves behind."""
+    _, parse = await _upload(session, user)
+    await redis.zadd(ARQ_QUEUE, {resume_store.job_id(_uid(user), parse.id): 1})
+    await redis.set(f"{resume_store.redis_prefix(_uid(user), parse.id)}progress", "text")
+
+
+async def _spans(session: AsyncSession, client: httpx.AsyncClient, user: dict[str, Any]) -> None:
+    """A confirmed resume with a span (replacing the pending upload of `_parse`); its
+    parse row stays as `confirmed`."""
+    resume, parse = await _upload(session, user)
+    resume_store.set_text(resume, "Python and SQL")
+    item = Item(
+        id="s1",
+        field="skill",
+        value="Python",
+        quote="Python",
+        span=Span(start=0, end=6),
+        source="rule",
+        confidence="high",
+    )
+    await resume_store.confirm(session, redis, parse, resume, [item], delete_original_after=False)
+
+
+async def _resume(session: AsyncSession, client: httpx.AsyncClient, user: dict[str, Any]) -> None:
+    """A new pending upload beside the confirmed one."""
+    await _parse(session, client, user)
+
+
 # One filler per user-owned table. A new table needs one here (the test says so).
+# Run in table-name order for each user.
 FILLERS: dict[str, Filler] = {
     "candidate_profiles": _profile,
     "job_feedback": _feedback,
     "background_tasks": _task,
     "refresh_tokens": _refresh_token,
+    "user_settings": _settings,
+    "resume_parses": _parse,
+    "resume_spans": _spans,
+    "resumes": _resume,
 }
 
 
@@ -132,11 +192,24 @@ async def test_delete_my_data_removes_every_user_owned_row_and_key_but_keeps_the
     a, b = await _two_filled_users(session, client)
     keys_a, keys_b = await _seed_redis(a), await _seed_redis(b)
     before_b = await _counts(session, _uid(b))
+    files_a = await resume_store.user_file_keys(session, _uid(a))
+    files_b = await resume_store.user_file_keys(session, _uid(b))
+    assert len(files_a) == len(files_b) == 2  # the confirmed original and the pending one
 
     response = await client.delete("/api/v1/me/data", headers=bearer(a))
     assert response.status_code == 200, response.text
     report = response.json()
     assert report["profile"] == 1 and report["feedback"] == 2 and report["tasks"] == 1
+    assert report["resumes"] == 2 and report["resume_files"] == 2
+    # No file of A's is left on the volume, and B's are untouched.
+    on_disk = {p.stem for p in storage.storage_dir().iterdir()}
+    assert on_disk == set(files_b)
+    # A's queued parse job is out of the queue; B's is still there.
+    queued = [
+        m.decode() if isinstance(m, bytes) else m for m in await redis.zrange(ARQ_QUEUE, 0, -1)
+    ]
+    assert [m for m in queued if str(_uid(a)) in m] == []
+    assert [m for m in queued if str(_uid(b)) in m]
     assert report["account_deleted"] is False
     assert report["cached_items"] >= 1
 
@@ -178,6 +251,7 @@ async def test_delete_my_account_removes_the_login_too_and_signs_out(
     assert all(n == 0 for n in (await _counts(session, _uid(a))).values())
     assert await _counts(session, _uid(b)) == before_b
     assert [k async for k in redis.scan_iter(match=f"*{_uid(a)}*")] == []
+    assert len(list(storage.storage_dir().iterdir())) == 2  # B's two files only
     client.cookies.set("jm_refresh", cookie, path="/api/v1/auth")
     refreshed = await client.post("/api/v1/auth/refresh", headers=CSRF)
     assert refreshed.status_code == 401

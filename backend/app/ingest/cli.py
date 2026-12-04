@@ -24,6 +24,7 @@ from sqlalchemy import text
 from app.core.config import get_settings
 from app.core.db import SessionLocal, engine
 from app.core.logging import configure_logging
+from app.core.memory import peak_rss_mib
 from app.core.redis import redis
 from app.ingest.companies import load_companies
 from app.ingest.lock import IngestLockedError, ingest_lock
@@ -31,7 +32,6 @@ from app.ingest.runner import (
     ADAPTERS,
     ALL_SOURCES,
     build_http_client,
-    peak_rss_mib,
     run_ingest,
 )
 from app.ingest.sources.base import SourceError

@@ -2,9 +2,11 @@
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from sqlalchemy import select
 
 from app.core.config import Settings
 from app.core.db import SessionLocal
@@ -12,6 +14,7 @@ from app.core.llm import build_providers
 from app.core.llm.cache import PostgresLLMCache
 from app.core.llm.providers import OpenAICompatProvider
 from app.core.llm.types import LLMResult, Message, ProviderError
+from app.models import LLMCacheEntry
 
 MESSAGES: list[Message] = [
     {"role": "system", "content": "Be brief."},
@@ -167,6 +170,60 @@ async def test_postgres_cache_round_trips_and_tolerates_duplicate_writes() -> No
         True,
     )
     assert (hit.prompt_tokens, hit.completion_tokens) == (9, 4)
+
+
+async def test_postgres_cache_expires_rows_after_max_age() -> None:
+    cache = PostgresLLMCache(SessionLocal, max_age_days=30)
+    old = LLMResult(
+        text="old answer",
+        provider="groq",
+        model="m",
+        prompt_tokens=1,
+        completion_tokens=1,
+        cached=False,
+    )
+    new = LLMResult(
+        text="new answer",
+        provider="groq",
+        model="m",
+        prompt_tokens=2,
+        completion_tokens=2,
+        cached=False,
+    )
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    key = "e" * 64
+    await cache.put(key, old, prompt_name="explain_match", prompt_version=1, now=start)
+
+    # Served up to 30 days, not after, whatever the purge has done.
+    assert await cache.get(key, now=start + timedelta(days=30)) is not None
+    assert await cache.get(key, now=start + timedelta(days=30, seconds=1)) is None
+
+    # A live row is never overwritten; an expired one is replaced with a fresh date.
+    await cache.put(key, new, prompt_name="explain_match", prompt_version=1, now=start)
+    hit = await cache.get(key, now=start)
+    assert hit is not None and hit.text == "old answer"
+    later = start + timedelta(days=31)
+    await cache.put(key, new, prompt_name="explain_match", prompt_version=1, now=later)
+    hit = await cache.get(key, now=later)
+    assert hit is not None and hit.text == "new answer"
+
+    # The purge deletes only rows past the age limit.
+    other = "f" * 64
+    await cache.put(other, old, prompt_name="explain_match", prompt_version=1, now=start)
+    assert await cache.purge_expired(now=later) == 1
+    assert await cache.get(key, now=later) is not None
+    async with SessionLocal() as session:
+        keys = set(await session.scalars(select(LLMCacheEntry.key)))
+    assert other not in keys and key in keys
+    assert await cache.purge_expired(now=later) == 0
+
+
+def test_llm_cache_purge_runs_daily_and_at_startup() -> None:
+    from app.worker import cron_jobs
+
+    job = next(j for j in cron_jobs(Settings()) if j.name == "cron:purge_llm_cache")
+    assert (job.hour, job.minute, job.run_at_startup) == (3, 10, True)
+    assert Settings.model_fields["llm_cache_max_age_days"].default == 30
 
 
 async def test_reasoning_effort_is_sent_only_when_configured() -> None:

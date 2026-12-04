@@ -96,22 +96,28 @@ describe("MatchesScreen with test data", () => {
   });
 
   it("rate limit: says how long to wait and counts down on a disabled Try again", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // Fake time only: with real time leaking in (shouldAdvanceTime), a slow run under load
+    // ticked the countdown past the asserted values. findByRole polls on the real clock,
+    // so the fixture's pending work is flushed through the fake one instead.
+    vi.useFakeTimers();
     try {
       renderScenario("error-rate-limit");
-      const alert = await screen.findByRole("alert");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const alert = screen.getByRole("alert");
       expect(within(alert).getByText("Wait 30 seconds, then try again.")).toBeInTheDocument();
       const button = within(alert.parentElement!).getByRole("button", { name: "Try again" });
       expect(button).toBeDisabled();
       expect(button).toHaveTextContent("Try again in 30s");
       await act(async () => {
-        vi.advanceTimersByTime(10_000);
+        await vi.advanceTimersByTimeAsync(10_000);
       });
       expect(button).toHaveTextContent("Try again in 20s");
       // The countdown is hidden from screen readers; only the end is announced.
       expect(document.getElementById("retry-wait")).toHaveTextContent(/^$/);
       await act(async () => {
-        vi.advanceTimersByTime(20_000);
+        await vi.advanceTimersByTimeAsync(20_000);
       });
       expect(button).toBeEnabled();
       expect(button).toHaveTextContent(/^Try again$/);

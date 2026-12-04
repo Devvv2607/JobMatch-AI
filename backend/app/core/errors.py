@@ -31,6 +31,8 @@ class ErrorEnvelope(BaseModel):
 class AppError(Exception):
     status_code = 400
     code = "bad_request"
+    # Machine-readable detail for the client (for example a reason code); never input.
+    details: list[dict[str, Any]] | None = None
 
     def __init__(self, message: str, *, headers: dict[str, str] | None = None) -> None:
         super().__init__(message)
@@ -90,7 +92,9 @@ def _envelope(
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def _app_error(_: Request, exc: AppError) -> JSONResponse:
-        return _envelope(exc.status_code, exc.code, exc.message, headers=exc.headers)
+        return _envelope(
+            exc.status_code, exc.code, exc.message, details=exc.details, headers=exc.headers
+        )
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
