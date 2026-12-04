@@ -1,27 +1,130 @@
 # JobMatch AI
 
-A career agent that reads a large pool of job postings and gives a candidate the few that
-fit, each with the reason and the gaps. It then tailors the resume for the roles they
-choose, with every claim traced back to the original resume, and preps them for the
-interview.
+**A daily short-list of jobs that fit you, each with why it matches and what you're missing.**
+JobMatch pulls live postings from official job APIs (company ATS boards such as
+Greenhouse, Lever and Ashby, plus the Himalayas, Remotive and Adzuna feeds). It works out
+who can legally take each job from India. Hybrid search and a cross-encoder rank the
+pool against your profile. Every match comes with reasons and gaps computed from
+structured fields, and jobs your dealbreakers excluded are listed with the rule that
+excluded them. It is built for job seekers in India, runs on free tools only, and has an
+offline evaluation harness that measures each ranking stage.
 
-**Status: Phase 2 of 10 (ingestion).** Accounts, sessions, the LLM client, observability,
-CI and the job pool exist: live postings from 82 company boards and Remotive, normalised,
-deduplicated, tagged with work eligibility and embedded. Search, matching and every product
-screen are still to come; see [PLAN.md](PLAN.md). Retrieval quality and latency are not
-reported yet, because they have not been measured.
+| Today's matches: reasons and gaps per job | Ruled out, with the rule |
+|---|---|
+| ![Today's matches: two job cards, each with "why it matches" and "gaps"](docs/images/matches.png) | ![Ruled out today: seven jobs, each with the dealbreaker it breaks](docs/images/ruled-out.png) |
+| **Onboarding: skills from a canonical taxonomy** | **Dealbreakers: strict or "couldn't check"** |
+| ![Onboarding step 2: skill chips with autocomplete](docs/images/onboarding-skills.png) | ![Onboarding step 4: work country, places, minimum salary in LPA](docs/images/onboarding-dealbreakers.png) |
+
+<sub>Screenshots are from Phase 5a and show made-up test postings and a fictional profile.</sub>
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Sources["Official job APIs"]
+    ATS["Company ATS boards<br/>Greenhouse · Lever · Ashby<br/>SmartRecruiters · Workable · Recruitee"]
+    Feeds["Himalayas · Remotive · Adzuna (IN)"]
+  end
+
+  subgraph Ingest["Ingest: arq worker, daily 03:00 IST"]
+    Norm["Normalise<br/>HTML→text, salary→USD,<br/>skills, level"]
+    Elig["Work eligibility<br/>(rules, no LLM)"]
+    Strip["Boilerplate stripping"]
+    Emb["Embed changed jobs<br/>bge-small, ONNX"]
+    Dedup["Dedup<br/>hash · cross-source · near-duplicate"]
+  end
+
+  subgraph Index["Indexes"]
+    PG[("Postgres 16 + pgvector<br/>jobs, HNSW")]
+    BM25[("BM25 index<br/>(bm25s)")]
+  end
+
+  subgraph Search["Search (FastAPI)"]
+    Filter["Dealbreakers<br/>as SQL"]
+    Hybrid["BM25 ∥ vector<br/>→ RRF (k=60)"]
+    Rerank["Cross-encoder rerank<br/>10@128 interactive"]
+    Rescore["Personalised re-score"]
+    Explain["Explanation<br/>reasons · gaps · ruled out"]
+  end
+
+  LLM["Optional one-line summary<br/>Groq (personal data never to Gemini)"]
+  UI["Next.js app"]
+
+  ATS --> Norm
+  Feeds --> Norm
+  Norm --> Elig --> Strip --> Emb --> Dedup
+  Dedup --> PG
+  Dedup -->|"rebuilt after each ingest"| BM25
+  Filter --> Hybrid --> Rescore --> Rerank --> Explain
+  PG --> Filter
+  BM25 --> Hybrid
+  Explain --> LLM
+  Explain -->|"/api/v1"| UI
+```
+
+The design, data flow, failure modes and scaling notes are in
+**[docs/system-design.md](docs/system-design.md)**.
+
+## Results
+
+Measured by the Phase 4 offline evaluation. Every relevance number is **LLM-judged
+(Gemini)**; there are no human relevance labels. All numbers are **query mode** (a typed
+search, as in interactive search), NDCG@10 over **25 fictional profiles** on one frozen
+snapshot of **23,705 searchable jobs**, with 95% bootstrap CIs over profiles. Source:
+[docs/claims.md](docs/claims.md) and [eval/report.md](eval/report.md), from
+`eval/reports/2026-11-28-5c5e788.md` (`make eval-final`, commit 5c5e788).
+
+| Result | Number |
+|---|---|
+| Full pipeline vs keyword search (BM25) | NDCG@10 **0.462 → 0.575**, paired difference **+0.112 [+0.053, +0.172]**, p=0.002 (about 24% relative) |
+| Hybrid retrieval (BM25 + vector, RRF) vs keyword | 0.462 → 0.556, **+0.094 [+0.047, +0.144]**; holds under all three LLM judges and their majority |
+| Agreement between three LLM judges (Gemini, Groq gpt-oss-120b, Claude) | weighted kappa **0.72–0.79** on 120 blind pairs (agreement between LLM judges, not with people) |
+| Interactive rerank setting, chosen by a pre-registered rule | 10 candidates @128 tokens, **331 ms p95** per search ([docs/bench/search-2026-11-24.md](docs/bench/search-2026-11-24.md), one search at a time, 11,531-job pool, one laptop); misses the 300 ms target |
+| Relevance judgments | 1,000 LLM-judged pairs; every compared variant's top 10 fully judged |
+
+What did **not** work, stated as plainly: in query mode the personalised re-score is not
+shown to help (NDCG@10 −0.040 [−0.100, +0.013], no clear difference). In profile mode
+(no typed search, as in the daily digest) no stage is shown better than keyword search.
+The full list is in [docs/claims.md](docs/claims.md) under "Claims we will not make".
+
+## How it's built
+
+- **An evaluation harness, not a demo.** A frozen corpus snapshot, 25 fictional
+  profiles, pooled pairs graded by three LLM judges from different model families, paired
+  bootstrap CIs, and a pre-registered rule for choosing the rerank setting. The judges
+  also caught a bug in the judge input (descriptions truncated in 764 of 1,000 pairs);
+  it was fixed and the affected pairs re-judged ([eval/report.md](eval/report.md) §4).
+- **A CI quality gate.** Every PR re-runs query-mode search with the real models on a
+  committed 4,014-job reduced corpus and fails if NDCG@10 drops by more than 0.02
+  ([eval/gate/baseline.json](eval/gate/baseline.json)). CI also runs lint, types, tests,
+  dependency audits and Docker image builds.
+- **Decisions are written down.** ADRs for
+  [LLM data routing](docs/decisions/0001-llm-data-routing.md),
+  [same-site API via a Next.js rewrite](docs/decisions/0002-same-site-api-via-nextjs-rewrite.md)
+  and [rerank profiles](docs/decisions/0003-rerank-profiles.md). There is also an
+  append-only, one-line-per-decision [log](docs/decisions/log.md).
+- **Privacy by design** ([docs/privacy.md](docs/privacy.md)):
+  - Stored profiles and saved/hidden jobs are encrypted with AES-256-GCM, bound to their
+    user and row. No profile field is stored in plain text.
+  - Every LLM call declares `personal` or `public`. Personal data goes only to Groq or a
+    local Ollama, never Gemini. The policy is enforced in code and tested.
+  - "Delete my data", "Delete my account", and deletion after 12 months of inactivity.
+- **Honest claims.** Numbers in docs follow [docs/claims.md](docs/claims.md)'s rules, and
+  a claims-checker agent audits them before a PR.
 
 ## Run it locally
 
-Needs Docker Desktop (or Docker Engine with Compose v2) and ~1 GB of free memory.
+Needs Docker Desktop (or Docker Engine with Compose v2). From the repo root:
 
 ```sh
-docker compose up -d --build
+docker compose up -d --build                                    # the stack; runs migrations
+docker compose run --rm ingest python -m app.ingest.cli run     # first ingest (or: make ingest)
 ```
 
-No `.env` is needed for local use: every setting has a development default in
-`docker-compose.yml`. Copy `.env.example` to `.env` only to change something, such as
-adding LLM keys.
+A full first ingest fetches every source and embeds every job on CPU, so it takes a while.
+For example, a full run on 2026-12-02 took 1,921.8 s with 2,948 jobs to embed
+([docs/bench/ingest-full-sweep-2026-12-02.md](docs/bench/ingest-full-sweep-2026-12-02.md)).
+After that the worker re-ingests daily at 03:00 India time.
 
 | Service | URL |
 |---|---|
@@ -30,266 +133,87 @@ adding LLM keys.
 | Prometheus | <http://localhost:9090> |
 | Grafana (admin / admin) | <http://localhost:3001>, dashboard "JobMatch API" |
 
-Create an account at <http://localhost:3000/register>.
+No `.env` is needed to start: every setting has a development default in
+`docker-compose.yml`. Copy `.env.example` to `.env` to set:
 
-## Commands
+- `PROFILE_ENCRYPTION_KEY` to save profiles to an account. Without it, saving answers 503
+  and nothing is stored; see [docs/privacy.md](docs/privacy.md) for how to generate one.
+- `GROQ_API_KEY` for the optional one-line match summary.
+- `ADZUNA_APP_ID` / `ADZUNA_APP_KEY` and `HIMALAYAS_API_KEY` (optional) for those sources.
 
-Each `make` target is a single command; the command itself is listed so `make` is optional.
+Tests, lint and types: `make test`, `make lint`, `make typecheck`, `make fe-check`;
+the eval gate: `make eval`. On Windows, `make` is `winget install ezwinports.make`.
+
+<details>
+<summary>All make targets and the command each one runs</summary>
 
 | make | Command |
 |---|---|
 | `make up` | `docker compose up -d --build` |
-| `make down` | `docker compose down` |
-| `make reset` | `docker compose down -v` (deletes all data) |
 | `make ps` | `docker compose ps -a` |
 | `make logs` | `docker compose logs -f api worker` |
-| `make test` | `docker compose run --rm -v ./backend/app:/app/app -v ./backend/tests:/app/tests -v ./backend/alembic:/app/alembic -v ./backend/pyproject.toml:/app/pyproject.toml -v ./backend/alembic.ini:/app/alembic.ini -e JOBMATCH_TEST_TREE_HASH=$(sh backend/scripts/tree_hash.sh) api pytest -n 4 -m "not slow"` (fast tests, parallel, on the working tree: the code is mounted and its hash checked in the container; without the variable the check is skipped, but the mounts still matter) |
-| `make test-all` | `docker compose run --rm -v ./backend/app:/app/app -v ./backend/tests:/app/tests -v ./backend/alembic:/app/alembic -v ./backend/pyproject.toml:/app/pyproject.toml -v ./backend/alembic.ini:/app/alembic.ini -e JOBMATCH_TEST_TREE_HASH=$(sh backend/scripts/tree_hash.sh) api pytest -n 4 --cov=app --cov-report=term-missing` (everything, as CI) |
-| `make lint` | `docker compose run --rm --no-deps -v ./backend/app:/app/app -v ./backend/tests:/app/tests -v ./backend/alembic:/app/alembic -v ./backend/pyproject.toml:/app/pyproject.toml -v ./backend/alembic.ini:/app/alembic.ini -v ./backend/scripts:/app/scripts api sh -c "ruff check . && ruff format --check ."` |
-| `make typecheck` | `docker compose run --rm --no-deps -v ./backend/app:/app/app -v ./backend/tests:/app/tests -v ./backend/alembic:/app/alembic -v ./backend/pyproject.toml:/app/pyproject.toml -v ./backend/alembic.ini:/app/alembic.ini -v ./backend/scripts:/app/scripts api mypy app tests scripts` |
-| `make migrate` | `docker compose run --rm migrate` |
-| `make openapi` | `docker compose run --rm --no-deps -T api python -m scripts.export_openapi > frontend/openapi.json && npm --prefix frontend run gen:api` |
+| `make test` | fast backend tests (not `slow`), 4 in parallel, on the working tree mounted into the api image; the tree's hash is checked in the container |
+| `make test-all` | every backend test with coverage, as CI |
+| `make lint` / `make typecheck` | ruff (check and format) / mypy, in the api image |
 | `make fe-check` | `npm --prefix frontend run lint && npm --prefix frontend run typecheck && npm --prefix frontend run build` |
+| `make migrate` | `docker compose run --rm migrate` |
+| `make openapi` | export the OpenAPI schema and regenerate the frontend's API types |
 | `make ingest` | `docker compose run --rm ingest python -m app.ingest.cli run` |
 | `make ingest-embed` | `docker compose run --rm ingest python -m app.ingest.cli embed` |
 | `make ingest-report` | `docker compose run --rm --no-deps ingest python -m app.ingest.cli report --country IN` |
 | `make check-boards` | `docker compose run --rm --no-deps ingest python -m app.ingest.cli check-boards` |
 | `make bm25` | `docker compose run --rm ingest python -m app.ingest.cli bm25` |
-| `make bench-search` | `docker compose run --rm -e EMBEDDING_THREADS=4 -v ./docs/bench:/out ingest python -m scripts.bench_search --out /out` |
-| `make discover SOURCE=yc` | `docker compose run --rm -v ./backend/app/ingest/data:/app/app/ingest/data -v ./docs/bench:/out ingest python -m app.ingest.discover yc --report-dir /out` (also `elevation`, `commoncrawl`) |
-| `make dedup-review` | `docker compose run --rm --no-deps -v ./docs/bench:/out ingest python -m scripts.dedup_review --out /out/dedup-review.md` |
-| `make backup` | `sh ops/backup.sh backup` (pg_dump custom format into `backups/`, gitignored) |
-| `make backup-check` | `sh ops/backup.sh check` (restore the newest backup into a scratch database and compare row counts) |
+| `make bench-search` | search latency per stage, into `docs/bench/` |
+| `make discover SOURCE=yc` | find new ATS boards (`yc`, `elevation`, `commoncrawl`) |
+| `make eval` | the CI regression gate (reduced corpus, NDCG@10); `make eval FULL=1` for the full report |
+| `make backup` / `make backup-check` | `pg_dump` into `backups/` (gitignored) / restore the newest into a scratch database and compare row counts |
+| `make down` / `make reset` | `docker compose down` / `docker compose down -v` (**deletes all data**) |
 
-Tests run against a separate `jobmatch_test` database and Redis db 15, so they never
-touch your development data. No test calls a real LLM or the network.
+The exact command for every target is in the [Makefile](Makefile). Tests use a separate
+`jobmatch_test` database and Redis db 15, and no test calls a real LLM or the network.
 
-Pre-commit hooks (ruff, mypy, whitespace, private-key and `.env` guards):
-`uvx pre-commit install`.
+</details>
 
-## Windows notes
+## Tech stack
 
-- The repo works from a path containing spaces (it is developed in one).
-- `.gitattributes` forces LF line endings, because all code runs in Linux containers.
-- `make` is not built in: `winget install ezwinports.make`, or run the commands above.
-- **Cap WSL2 memory** so Docker cannot starve Windows. The project's budget assumes a
-  6 GB cap. In `%UserProfile%\.wslconfig`:
-
-  ```ini
-  [wsl2]
-  memory=6GB
-  processors=4
-  swap=2GB
-  ```
-
-  Then run `wsl --shutdown` and restart Docker Desktop.
-
-## Memory footprint
-
-**Budget:** the default `docker compose up` stack must fit in 6 GB (the WSL2 cap above)
-**under load**, not only at idle.
-
-Measured with `docker stats --no-stream` on 2026-11-17, at idle, right after
-`docker compose up` from empty volumes, on an AMD Ryzen 7 7445HS (6 cores / 12 threads),
-15 GB RAM, Windows 11, Docker 29.4 with WSL2 capped at 6 GB:
-
-| Service | Resident |
+| Layer | Choice |
 |---|---|
-| grafana | 251 MiB |
-| api | 81 MiB |
-| prometheus | 76 MiB |
-| worker | 71 MiB |
-| db | 40 MiB |
-| frontend | 37 MiB |
-| redis | 6 MiB |
-| **Total** | **562 MiB** |
+| Backend | Python 3.12, FastAPI, SQLAlchemy 2 + psycopg 3, Alembic, Pydantic |
+| Data | Postgres 16 + pgvector (HNSW), Redis (arq queue, rate limits, locks) |
+| Retrieval | bm25s, `bge-small-en-v1.5` embeddings and a MiniLM-L-6 cross-encoder, both ONNX on onnxruntime (CPU, no PyTorch at runtime) |
+| LLMs | Groq (`openai/gpt-oss-20b` for match summaries), Gemini and Groq as eval judges, Ollama as a local fallback |
+| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, openapi-fetch with types generated from OpenAPI; Vitest + axe-core tests |
+| Ops | Docker Compose, Prometheus + Grafana, JSON logs with request ids, GitHub Actions |
 
-This is an idle number with no ML models loaded, so it says little about the budget yet.
-The embedding and reranking models arrive in Phases 2 and 3; from then on this table is
-re-measured under the load test against the 6 GB budget.
+## Roadmap
 
-## Architecture (Phase 1)
+| Phase | Scope | Status |
+|---|---|---|
+| 1 | Foundation: auth, LLM client with data routing, observability, CI | Done (#1) |
+| 2, 2b | Ingestion; more official sources, discovery, cross-source dedup, salary parsing | Done (#2, #5) |
+| 3, 3b | Retrieval: search, dealbreakers, rerank, explanations; fp32 embedder, daily ingest | Done (#3, #4) |
+| 4 | Offline evaluation, ADR 0003 result, CI eval gate | Done (#6) |
+| 5a | Daily matches UI, onboarding and profile (on test data) | Done (#10) |
+| 5c-1 | Accounts, encrypted server-side profile, deletion | Done (#16) |
+| 5c-2 | Resume upload and parsing into the profile | In progress |
+| 5b | Ranking changes, each measured with the Phase 4 harness | Not started |
+| 6 | Resume tailoring with a claim verifier | Not started |
+| 7 | Career agent (fixed-route router, tools, memory) | Not started |
+| 8 | Mock interview with voice | Not started |
+| 9 | Tracker, readiness, System page, alerts | Not started |
+| 10 | Production Compose and zero-cost deploy | Not started |
 
-```
-Next.js (login/register) ──/api/v1──▶ FastAPI ──▶ Postgres 16 + pgvector
-                                        │  ├────▶ Redis (rate limits, arq queue)
-                                        │  └────▶ LLM client (routed by data class)
-                                        └ /metrics ◀── Prometheus ◀── Grafana
-                          arq worker ──▶ Postgres, Redis (scheduled jobs)
-```
-
-- **Auth:** Argon2id passwords; 15-minute JWT access token held in memory by the browser;
-  rotating refresh token in an httpOnly cookie scoped to `/api/v1/auth`. Reusing a
-  rotated refresh token revokes every token from that login.
-- **User isolation:** every user-owned table has a cascading `user_id`, and reads go
-  through one scoping helper. Tests prove one user cannot read another's rows, and a test
-  fails if a new table skips scoping.
-- **LLM data routing:** every call declares `personal` or `public`. Personal data (resume,
-  profile, interview answers, agent turns) goes only to Groq, then local Ollama, never
-  Gemini; public data (job postings, fictional eval data) may also use Gemini. Enforced in
-  code and tested; see [ADR 0001](docs/decisions/0001-llm-data-routing.md).
-- **LLM client:** one entry point with retry (exponential backoff, full jitter,
-  `retry-after`), a provider fallback chain, schema validation with bounded repair,
-  a Postgres response cache, and token/latency logging. Prompts live in versioned files.
-  Prompt and resume text is never logged.
-- **Observability:** JSON logs with a request id on every line and response; Prometheus
-  metrics by route template; a provisioned Grafana dashboard.
-
-Small decisions are logged in [docs/decisions/log.md](docs/decisions/log.md). LLM
-free-tier limits, with the date checked, are in [docs/free-tier.md](docs/free-tier.md).
-
-## Job ingestion
-
-`make ingest` runs one ingestion; the worker also runs one daily (see "Keeping jobs fresh").
-
-YC company list from the open yc-oss dataset; job data from each company's public ATS
-board, Himalayas, Adzuna and Remotive APIs.
-
-```
-companies.yaml (82 boards) ─┐
-                            ├─▶ adapters ─▶ normalise ─▶ upsert ─▶ misses/expiry ─▶ stale
-Remotive (max 4×/day) ──────┘   Greenhouse  html→text      (source,   (only boards     (45 d
-                                Lever       eligibility     source_id) fetched OK)      unchanged)
-                                Ashby       skills, level                                  │
-                                Remotive    salary→USD                                     ▼
-                                     exact dedup ◀── embed ◀── strip company boilerplate
-                                                  (changed cards only)
-```
-
-- **Sources:** official feeds and public endpoints only.
-  - **Company ATS boards** (Greenhouse, Lever, Ashby, SmartRecruiters, Workable,
-    Recruitee): the hand-picked companies in
-    [`companies.yaml`](backend/app/ingest/data/companies.yaml), plus boards found by
-    `make discover` ([`companies_discovered.yaml`](backend/app/ingest/data/companies_discovered.yaml)):
-    Y Combinator companies from the yc-oss dataset, Elevation Capital's portfolio, and
-    board URLs in the Common Crawl index. Every discovered board was verified live with
-    at least one job open to a candidate in India. `make check-boards` re-checks them.
-  - **Remotive** and **Himalayas** remote-job feeds, and the **Adzuna** search API (India).
-    Jobs from these show their source with a link: "Source: Remotive", "Source:
-    Himalayas" (link to the job on himalayas.app; Apply uses Himalayas' application link
-    unchanged), and "Adzuna" linked to adzuna.in. Their jobs are shown only in JobMatch,
-    never passed on to other job boards, aggregators or JobPosting markup.
-  - Where a posting appears more than once (an Adzuna snippet of a company's own ATS
-    posting, or the same text in two cities), the company's ATS posting is kept and the
-    others are listed with it as "also posted in X".
-- **Not covered, and why:** LinkedIn, Indeed, Glassdoor, Naukri, Internshala and
-  Wellfound (their terms prohibit automated access; JobMatch does not scrape), Hacker
-  News "Who is hiring" (needs about 1,000 LLM calls; planned after Phase 4), Keka,
-  Darwinbox and greytHR careers pages (none documents a public endpoint), and VC
-  portfolios other than Elevation Capital (Peak XV's terms prohibit scraping; the others
-  are unclear). See [docs/out-of-scope.md](docs/out-of-scope.md).
-- **Work eligibility** is three-state for a candidate's country: eligible, ineligible or
-  unknown. It comes from structured ATS fields first (Lever `country`, Ashby postal
-  addresses), then location fields, then description rules. No LLM is involved. Each job
-  stores which rule decided (`eligibility_source`), and `make ingest-report` counts them.
-- **Skills** map to a canonical taxonomy with aliases
-  ([`skills.yaml`](backend/app/ingest/data/skills.yaml)); "Postgres" and "PostgreSQL" are one skill.
-- **Salaries** keep the original amount, currency and interval, plus annual USD from a dated
-  ECB rate table ([`fx_rates.yaml`](backend/app/ingest/data/fx_rates.yaml)). A structured
-  ATS salary wins over text. From text, a salary is read only next to a salary word and
-  with a currency; Indian formats (LPA, lakh, crore, ₹, INR, Rs., 12,00,000) are
-  understood; ambiguous text (mixed periods or currencies, several ranges, no period) is
-  refused with a reason (`salary_refusal`) rather than guessed. An INR amount labelled
-  annual below 1.5 lakh is monthly only with a monthly marker on the same line, otherwise
-  refused, as is one above 10 crore. The refusal approach is borrowed from hireplz (MIT).
-- **Dedup:** exact duplicates (content hash), then text near-duplicates: the same
-  company and title with the same work eligibility, and either word-set overlap of 0.9
-  or more (the same posting in another city; 0.97 from the same source at the same
-  location, where a near-copy is usually a second opening) or, across sources,
-  most of the shorter text contained in the longer (Adzuna snippets). The company's own
-  ATS posting is kept; the others point to it (`duplicate_of`) and are listed on it
-  (`alternate_sources`). The text near-duplicate approach is borrowed from hireplz
-  (MIT, github.com/nishant-Tiwari24/hireplz); the code is our own.
-- **Freshness:** jobs are live, updated, stale (unchanged for 45+ days) or expired (missing
-  from 2 consecutive successful fetches).
-- **Boilerplate stripping:** paragraphs that recur in 30% or more of a company's distinct
-  descriptions (about-us, benefits, equal-opportunity text, section headings) are removed,
-  for companies with 5 or more. The result is stored as `search_text`, the text that is
-  embedded and, from Phase 3, searched. No LLM involved.
-- **Embeddings:** `bge-small-en-v1.5`, exported to fp32 ONNX at image build time and
-  run with onnxruntime, with no PyTorch at runtime (int8 was dropped: its vectors
-  depended on the other jobs in the batch). The input is a "job card": title, level,
-  skills, location, then `search_text`, truncated at 512 tokens. The recipe
-  (`EMBED_TEXT_VERSION`) and the model (`MODEL_VARIANT`) are part of each job's input
-  hash; only jobs whose hash changed are re-embedded, so a recipe or model change
-  re-embeds all of them.
-- **Remotive attribution:** Remotive's terms require naming Remotive and linking to the
-  job's Remotive URL wherever its jobs appear. Each Remotive job keeps that URL as
-  `source_url`; every job the search API returns carries `source` and `source_url`, and
-  the screens that show jobs will display "Source: Remotive" with the link.
-
-## Search
-
-`POST /api/v1/search` (signed in): a query and/or a profile (skills, years, preferences)
-plus typed dealbreakers. Pipeline: dealbreakers in SQL → BM25 and pgvector (HNSW,
-iterative scan) → reciprocal rank fusion → fp32 cross-encoder on the fused top 10 at 128
-tokens (interactive profile; the daily digest uses 30 at 256) → personalised re-score.
-Each result carries its stage ranks, scores and an explanation computed from structured
-fields; the response also lists the jobs the dealbreakers ruled out, with the rule.
-`POST /api/v1/search/explanation` adds a one-sentence summary from an LLM
-(`openai/gpt-oss-20b` on Groq, low reasoning), withheld if it names a skill not in the
-explanation; 50 per user per day.
-
-One interactive search: p50 304 ms, p95 372 ms. Under load (3 uvicorn workers x 4
-threads, 8 CPUs): p50 698 ms with 4 searches in flight, 1,376 ms with 10. Details, the
-reranker investigation and the load matrix: [docs/retrieval.md](docs/retrieval.md),
-[ADR 0003](docs/decisions/0003-rerank-profiles.md).
-
-The BM25 index is rebuilt after every ingest (`make bm25` rebuilds it alone).
-
-### Keeping jobs fresh
-
-The worker ingests every source daily at 03:00 India time, then embeds what changed and
-rebuilds BM25. When the worker starts and the last successful ingest is more than 24 h
-old, it queues one catch-up ingest. A Redis lock keeps the scheduled run, a catch-up and
-a manual `make ingest` from ever overlapping. `GET /api/v1/jobs/freshness` (and
-`pool.updated_at` in every search) says when the pool was last updated; `/metrics` has
-the same as `ingest_last_success_timestamp_seconds`. Results carry `posted_at` and
-`first_seen_at`, and the `posted_within_days` dealbreaker filters on the posting date.
-
-If your `.env` was copied from `.env.example` before this change, it still says
-`INGEST_CRON_ENABLED=false` and `INGEST_CRON_HOURS=3,15` (then UTC). Delete those lines or
-set them to the new values, or the schedule stays off.
-
-## How JobMatch differs
-
-*Placeholder: filled in at Phase 10, with the measured numbers.*
-
-- **Measured relevance:** an ablation table (BM25 → vector → fusion → rerank →
-  personalised) on a labelled set, re-runnable from the repo.
-- **Explainable ranking:** every result says why it ranked, from structured fields, and
-  the jobs your dealbreakers ruled out are listed with the rule.
-- **Verified tailoring:** every claim in a tailored resume traces back to your own resume;
-  the traceability percentage is measured, including on adversarial job descriptions.
-- **An evaluated agent and interview:** the router and the mock interview are evaluated,
-  not just demoed.
+Plan and briefs: [PLAN.md](PLAN.md), [docs/briefs/](docs/briefs/).
 
 ## Known limitations
 
-- There is no resume handling yet, so a search's profile and dealbreakers are sent with
-  each request (see "Search"). There is no search screen yet; the API is complete.
-- Search ranking weights and the interactive rerank setting are interim until the Phase 4
-  eval; the reranker is the slowest stage by far and makes the API CPU-bound under load.
-- The match sentence is rate-limited by Groq's free tier: about 13 sentences a minute for
-  the whole deployment (8,000 tokens/minute, ~580 tokens a call); see
-  [docs/free-tier.md](docs/free-tier.md).
-- Remotive's free feed is small by design: 17 jobs in total on 2026-11-17 by its own count.
-- Near-duplicate hiding is off (see "Dedup"). On the 2026-11-20 pool it had marked 2,470
-  distinct roles as duplicates; those marks were cleared on 2026-11-21.
-- Boilerplate stripping is frequency-based: a role-specific paragraph shared by 30% of a
-  company's postings (for example one team's description) is removed too, and companies
-  with fewer than 5 distinct postings are not stripped. After stripping, 81% of job cards
-  are still longer than 512 tokens, so the end of the role text is truncated. See
-  [docs/embedding-text-v2.md](docs/embedding-text-v2.md).
-- A full embedding is slow on CPU: re-embedding 12,382 jobs took 50.5 minutes (4.1 jobs/s)
-  on 2026-11-21. Later runs only embed jobs whose card changed.
-- Eligibility rules cover English phrasing only, and a location that names no place
+- Single node, one laptop: every latency number comes from that machine
+  ([docs/system-design.md](docs/system-design.md#scaling-notes)).
+- The chosen interactive rerank setting misses the 300 ms p95 target (331 ms). Faster
+  rerankers are the next candidates ([ADR 0003](docs/decisions/0003-rerank-profiles.md)).
+- Relevance is LLM-judged only. 25 fictional profiles and one snapshot are a small
+  sample ([eval/report.md](eval/report.md) §11).
+- Eligibility rules cover English phrasing only. A location that names no place
   ("Remote") stays unknown unless another field or the description decides it.
-- The only real LLM calls so far are the match sentence on Groq
-  (`openai/gpt-oss-120b` on 2026-11-21; `qwen/qwen3.8-27b` and `openai/gpt-oss-20b` from
-  2026-11-24).
-- Embeddings are fp32 from 2026-11-24 (int8 vectors depended on their ingest batch);
-  `docs/retrieval.md` has the measurements. The Gemini adapter's JSON mode is unverified until a key is available
-  (see `docs/free-tier.md`).
-- The production Compose file, deploy guide, Langfuse tracing and Sentry come in later
-  phases, as planned.
+- Sources that prohibit automated access (LinkedIn, Indeed, Naukri and others) are not
+  used: [docs/out-of-scope.md](docs/out-of-scope.md).
