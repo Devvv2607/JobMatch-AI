@@ -6,6 +6,7 @@ prompt text are never logged.
 
 import json
 import logging
+import re
 import sys
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -15,6 +16,38 @@ request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 # Attributes every LogRecord has; anything else was supplied via `extra`.
 _STANDARD_ATTRS = frozenset(logging.makeLogRecord({}).__dict__) | {"message", "asctime"}
+
+# What may never reach a log line, whatever a caller or a library passes (phase 5c §5.3):
+# emails, phone numbers and bearer/API tokens. Applied to the rendered JSON line, inside
+# string values only, so the line stays valid JSON.
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_BEARER = re.compile(r"(?i)\b(bearer\s+)[\w.~+/=-]{8,}")
+_API_KEY = re.compile(r"\b(?:gsk|sk|pk|AIza)[_-]?[A-Za-z0-9_-]{16,}")
+_JWT = re.compile(r"\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}")
+# +91 98765 43210, (555) 010-1234, 555-010-1234: a leading + or at least one separator,
+# and 9+ digits. A bare integer (a byte count, an id) is not a phone.
+_PHONE = re.compile(r"(?<![\w.:/-])\+?\(?\d[\d ()-]{7,}\d(?![\w.:/-])")
+_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
+def _phone(match: re.Match[str]) -> str:
+    text = match.group()
+    digits = sum(ch.isdigit() for ch in text)
+    separated = text.startswith("+") or any(ch in text for ch in " ()-")
+    return "[phone]" if digits >= 9 and separated else text
+
+
+def redact(text: str) -> str:
+    """Emails, tokens and phone numbers in `text` replaced by placeholders."""
+    text = _EMAIL.sub("[email]", text)
+    text = _BEARER.sub(r"\1[token]", text)
+    text = _API_KEY.sub("[token]", text)
+    text = _JWT.sub("[token]", text)
+    return _PHONE.sub(_phone, text)
+
+
+def _redact_strings(line: str) -> str:
+    return _STRING.sub(lambda m: redact(m.group()), line)
 
 
 class JsonFormatter(logging.Formatter):
@@ -31,7 +64,7 @@ class JsonFormatter(logging.Formatter):
                 payload[key] = value
         if record.exc_info:
             payload["exc"] = self.formatException(record.exc_info)
-        return json.dumps(payload, default=str)
+        return _redact_strings(json.dumps(payload, default=str))
 
 
 def configure_logging(level: str) -> None:

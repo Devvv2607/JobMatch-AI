@@ -526,3 +526,38 @@ async def test_logs_never_carry_resume_text(
 
     for found in contacts(text):
         assert text[found.start : found.end] not in logged
+
+
+async def test_the_llm_call_is_traced_masked(client: httpx.AsyncClient, pool: FakePool) -> None:
+    from app.core import tracing
+    from app.core.llm.types import Completion
+    from app.resume import llm as resume_llm
+    from tests.test_tracing import FakeTracer
+
+    class Groq:
+        name, model = "groq", "groq-model"
+
+        async def complete(self, *_: Any, **__: Any) -> Completion:
+            return Completion(text='{"jobs": []}', prompt_tokens=1, completion_tokens=1)
+
+    fake = FakeTracer()
+    tracing.set_tracer(fake)
+    try:
+        auth, uid = await user(client)
+        await choose(client, auth)
+        status = await parsed(
+            client,
+            auth,
+            uid,
+            llm_factory=lambda _c, settings, *_: (
+                resume_llm.build_client([Groq()], settings),
+                "",
+            ),
+        )
+    finally:
+        tracing.set_tracer(tracing.NullTracer())
+    assert status["status"] == "reviewing"
+    [trace] = fake.traces
+    assert trace["user"] == tracing.user_hash(uid)
+    assert trace["input"].startswith("[personal: ") and trace["output"] == "[personal: 12 chars]"
+    assert trace["metadata"]["provider"] == "groq"

@@ -23,6 +23,7 @@ from typing import Any
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import tracing
 from app.core.config import Settings, get_settings
 from app.core.db import SessionLocal
 from app.core.llm.client import LLMClient
@@ -159,6 +160,15 @@ async def parse_resume(
             logger.exception("resume parse failed", extra={"parse_id": parse_id})
             return await _finish(uid, pid, "failed", reason="internal", started=started)
 
+    if outcome.sent is not None:
+        await tracing.record(
+            name="resume_extract",
+            data_class="personal",
+            user_id=uid,
+            input=outcome.sent,
+            output=outcome.received or "",
+            metadata={"provider": outcome.llm_provider, "model": outcome.llm_model},
+        )
     status = "needs_choice" if outcome.needs_choice else "reviewing"
     return await _finish(
         uid, pid, status, reason=outcome.needs_choice, started=started, outcome=outcome

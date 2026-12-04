@@ -55,6 +55,7 @@ class Deleted:
     rows: dict[str, int] = field(default_factory=dict)
     redis_keys: int = 0
     files: int = 0
+    traces: int = 0
     account: bool = False
 
 
@@ -104,6 +105,7 @@ async def delete_user_data(
         result.rows["users"] = gone.rowcount or 0  # type: ignore[attr-defined]
     await session.commit()
     result.files = delete_files(file_keys)
+    result.traces = await _delete_traces(user_id)
     try:
         result.redis_keys = await delete_user_keys(redis, user_id, counters=account)
     except RedisError:
@@ -118,9 +120,22 @@ async def delete_user_data(
             "rows": sum(result.rows.values()),
             "redis_keys": result.redis_keys,
             "files": result.files,
+            "traces": result.traces,
         },
     )
     return result
+
+
+async def _delete_traces(user_id: uuid.UUID) -> int:
+    """LLM traces carry a hashed user id (app/core/tracing.py); delete them by it. A
+    tracer that can't be reached is logged: the rows are already gone."""
+    from app.core.tracing import delete_user_traces
+
+    try:
+        return await delete_user_traces(user_id)
+    except Exception:
+        logger.warning("user traces not deleted", extra={"user_id": str(user_id)})
+        return 0
 
 
 def delete_files(keys: list[str]) -> int:

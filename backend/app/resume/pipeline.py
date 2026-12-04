@@ -43,6 +43,8 @@ class Outcome:
     llm_model: str | None = None
     # The exact user message sent to the LLM (tests and the eval check redaction on it).
     sent: str | None = None
+    # The model's raw answer (traced masked, never logged).
+    received: str | None = None
 
 
 async def _noop(step: str) -> None:
@@ -94,6 +96,7 @@ async def run(
         try:
             parsed, call = await resume_llm.extract(llm, redacted, known, level_needed)
             outcome.llm_provider, outcome.llm_model = call.provider, call.model
+            outcome.received = call.text
             items = merge(items, parsed, extracted, rules, level_needed)
         except LLMSchemaError:
             notes.append("llm_invalid_output")
