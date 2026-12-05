@@ -7,7 +7,8 @@ the server. What any tracer receives is already safe to store:
   delete-my-data can find their traces without the tracer holding who they are.
 
 A real Langfuse client is not wired yet: Langfuse removed the legacy ingestion and
-trace-list endpoints on Cloud on 2026-11-16, so the client waits for the owner's choice
+trace-list endpoints on Cloud on 2026-11-16
+(https://langfuse.com/faq/all/deprecated-api-migration), so the client waits for the owner's choice
 of transport (docs/decisions/log.md). Tests use a fake (owner decision 7: no live run).
 """
 

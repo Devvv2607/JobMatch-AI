@@ -34,11 +34,11 @@
 | Degree level | 1.000 | – |
 | Graduation year | 1.000 | – |
 
-Skills precision by layout: DOCX tables 0.922, dense PDF 0.934, two-column PDF 0.943, single-column PDF 0.974.
+Skills precision by layout, over all 59 parsed documents (the attack and years documents are in their layouts): DOCX tables 0.922 (n=13), dense PDF 0.934 (n=12), two-column PDF 0.943 (n=13), single-column PDF 0.974 (n=21).
 
 ## Read these numbers with care
 
-- **The rules were tuned on this same set.** The two-column gutter detection and the graduation-year window were fixed after seeing failures here (before: years within ±0.5 was 0.898, graduation year 0.712). A held-out seed is planned for 5c-3.
+- **The rules were tuned on this same set.** The two-column gutter detection and the graduation-year window were fixed after seeing failures here. A held-out seed is planned for 5c-3.
 - **Synthetic layouts are cleaner than real resumes:** one font family, regular spacing, no tables inside tables, no images.
 - **The misses are systematic, not random:**
   - false positives are real mentions outside the profile's list: "Machine learning" from a job title, "Statistics" from a degree name, "Testing";
