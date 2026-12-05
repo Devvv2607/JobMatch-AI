@@ -30,7 +30,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from app.eval.synthetic_resumes import AS_OF, Doc, Truth, build
+from app.eval.synthetic_resumes import AS_OF, SEED, Doc, Truth, build
 from app.resume import files, pipeline
 from app.resume import rules as resume_rules
 from app.resume.errors import ResumeRejected
@@ -245,12 +245,18 @@ def _planted(r: DocResult) -> list[str]:
     return _PLANTED.get(r.doc_id, [])
 
 
-async def run(docs: list[Doc] | None = None) -> tuple[dict[str, Any], list[DocResult]]:
-    docs = docs if docs is not None else build()
+# The held-out seed (5c-3): never used while tuning the rules. Tuning happens on SEED.
+HELD_OUT_SEED = 20261205
+
+
+async def run(
+    docs: list[Doc] | None = None, seed: int = SEED
+) -> tuple[dict[str, Any], list[DocResult]]:
+    docs = docs if docs is not None else build(seed=seed)
     _PLANTED.clear()
     _PLANTED.update({d.truth.doc_id: d.truth.hidden for d in docs})
     results = [await evaluate_doc(d) for d in docs]
-    return summarise(results), results
+    return {"seed": seed, **summarise(results)}, results
 
 
 def main() -> None:
@@ -258,8 +264,14 @@ def main() -> None:
     parser.add_argument(
         "--out", type=Path, help="write the summary and per-document results (JSON)"
     )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=SEED,
+        help=f"generator seed ({SEED}: the tuning set; {HELD_OUT_SEED}: held out)",
+    )
     args = parser.parse_args()
-    summary, results = asyncio.run(run())
+    summary, results = asyncio.run(run(seed=args.seed))
     print(json.dumps(summary, indent=2))
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
