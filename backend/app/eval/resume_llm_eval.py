@@ -32,8 +32,9 @@ import httpx
 from app.core.config import Settings, get_settings
 from app.core.llm.types import Completion, LLMProvider, Message, ProviderError
 from app.eval import EVAL_DIR
+from app.eval.profiles import load_profiles
 from app.eval.resume_eval import HELD_OUT_SEED, DocResult, score, summarise
-from app.eval.synthetic_resumes import AS_OF, Doc, build
+from app.eval.synthetic_resumes import AS_OF, Doc, build, single_column_set
 from app.resume import files, pipeline
 from app.resume import llm as resume_llm
 from app.resume.errors import ResumeRejected
@@ -76,7 +77,13 @@ class Recording:
 
 
 def documents() -> list[Doc]:
-    return [d for d in build(seed=HELD_OUT_SEED) if d.truth.group != "failure"]
+    """The held-out documents that reach the LLM, then the single-column renderings the
+    downstream check needs that the main set doesn't already have (group "downstream":
+    parsed for the matching check, left out of the field accuracy)."""
+    docs = [d for d in build(seed=HELD_OUT_SEED) if d.truth.group != "failure"]
+    have = {d.truth.doc_id for d in docs}
+    extra = single_column_set(load_profiles(), seed=HELD_OUT_SEED)
+    return docs + [d for d in extra if d.truth.doc_id not in have]
 
 
 def done_lines(path: Path) -> list[dict[str, Any]]:
@@ -201,7 +208,8 @@ async def run(path: Path, limit: int | None, pace: float = PACE_SECONDS) -> int:
 
 def report(path: Path) -> dict[str, Any]:
     rows = done_lines(path)
-    results = [DocResult(**r["result"]) for r in rows]
+    # Field accuracy on the held-out set only; the downstream renderings are counted.
+    results = [DocResult(**r["result"]) for r in rows if r["result"]["group"] != "downstream"]
     summary = summarise(results)
     llm = [r["llm"] for r in rows if r.get("llm")]
     json_counts = {
@@ -213,6 +221,7 @@ def report(path: Path) -> dict[str, Any]:
         "models": sorted({r["model"] for r in rows}),
         "documents_done": len(rows),
         "documents_total": len(documents()),
+        "downstream_documents": sum(1 for r in rows if r["result"]["group"] == "downstream"),
         "json": json_counts,
         "tokens": {
             "prompt": sum(x["prompt_tokens"] for x in llm),
