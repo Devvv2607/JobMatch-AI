@@ -89,3 +89,22 @@ Every judge grades with `backend/app/prompts/eval_judge/v1.md`: 3 apply today,
 2 good with gaps, 1 same field but wrong fit, 0 irrelevant. A broken dealbreaker caps
 the grade at 1; per-task AI-training, rating or annotation gigs are a different kind of
 work (0) even when the title names the candidate's field.
+
+## Resume parsing (Phase 5c): synthetic resumes, answers known by construction
+
+A separate evaluation from the relevance labels above. Nothing here is LLM-judged.
+
+- **Generator:** `backend/app/eval/synthetic_resumes.py`, seeded. It turns the 25
+  fictional profiles into PDF and DOCX resumes (4 layouts), plus attack, failure and
+  years-arithmetic documents, and records every fact it wrote as the answer. The files
+  are made at run time and never committed; `write_all()` writes them, with
+  `truth.jsonl`, to the gitignored `eval/synthetic_resumes/` for inspection.
+- **Run (rules only, no LLM, no quota):**
+  `cd backend; python -m app.eval.resume_eval --out ../docs/bench/resume-rules-eval-<date>.json`.
+  CI checks the zero bars (redaction, injection, hidden text, failure reasons, English
+  check, provenance) in `tests/test_resume_pipeline.py`.
+- **Wording:** "accuracy on synthetic resumes (answers known by construction)", every
+  time. Synthetic layouts are cleaner than real resumes; say so with any number.
+- **Latest:** `docs/bench/resume-rules-eval-2026-12-05.md`.
+- **5c-3:** the Groq path (one model, over two quota days), a held-out seed, and the
+  downstream matching check.
