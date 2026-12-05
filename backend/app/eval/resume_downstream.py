@@ -45,6 +45,8 @@ from app.retrieval.scoring import Preferences, SearchProfile
 SET = "eval-2026-11-25"
 LABELS = EVAL_DIR / "labels" / SET
 OUT_DIR = EVAL_DIR / "synthetic_resumes" / "downstream"
+FILL = EVAL_DIR / "labels" / "resume-5c3"
+JUDGE_OUT = "judge-v3.jsonl"
 K = 10
 VARIANT = "rerank_10_128"  # production's interactive setting (ADR 0003)
 MODES = ("query", "profile")
@@ -169,9 +171,82 @@ async def cmd_search(parser: str, only: list[str]) -> int:
 
 
 def grades() -> dict[str, int]:
+    """Phase 4's final Gemini labels, plus this check's own fill (same judge, rubric and
+    input v3) in its separate set, so Phase 4's committed set stays as it was."""
+    from app.eval.pairs import load_judge
     from app.eval.report import grades_of, label_sets
 
-    return grades_of(label_sets(LABELS)["final"]["gemini"])
+    own = load_judge(FILL / JUDGE_OUT) if (FILL / JUDGE_OUT).exists() else {}
+    return {**grades_of(label_sets(LABELS)["final"]["gemini"]), **grades_of(own)}
+
+
+async def cmd_build_pairs() -> int:
+    """Writes eval/labels/resume-5c3/pairs.jsonl: every unjudged job in a true or parsed
+    top 10, as a pair built from the snapshot exactly as Phase 4's fill built its pairs.
+    Then: `python -m app.eval.cli judge --set resume-5c3 --provider gemini
+    --input-version 3 --out judge-v3.jsonl`."""
+    import uuid
+
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.core.config import get_settings
+    from app.eval.cards import job_card
+    from app.eval.pairs import EvalPair, load_pairs, write_jsonl
+    from app.eval.pooling import job_facts
+    from app.eval.snapshot import load_snapshot, snapshot_engine
+    from app.models import Company, Job
+
+    wanted = pending()["ids"]
+    have = (
+        {p.pair_id for p in load_pairs(FILL / "pairs.jsonl")}
+        if (FILL / "pairs.jsonl").exists()
+        else set()
+    )
+    if have:
+        print(f"{FILL}/pairs.jsonl exists ({len(have)} pairs); not rewritten", file=sys.stderr)
+        return 1
+    if not wanted:
+        print("nothing to judge")
+        return 0
+    split = [w.split(":", 1) for w in wanted]
+    ids = {job for _, job in split}
+    pool = json.loads((LABELS / "pool.json").read_text(encoding="utf-8"))
+    db = snapshot_engine(load_snapshot(pool["snapshot"]), get_settings().database_url)
+    async with async_sessionmaker(db)() as session:
+        facts = await job_facts(session, ids)
+        found = (
+            await session.execute(
+                select(Job, Company)
+                .join(Company, Company.id == Job.company_id)
+                .where(Job.id.in_([uuid.UUID(i) for i in ids]))
+            )
+        ).all()
+    await db.dispose()
+    cards = {str(job.id): job_card(job, company) for job, company in found}
+    missing = sorted(ids - set(cards) - set(facts)) or sorted(ids - set(cards))
+    if missing:
+        print(f"{len(missing)} jobs not in the snapshot: {missing[:3]}", file=sys.stderr)
+        return 1
+    pairs = [
+        EvalPair(
+            pair_id=pair_id(pid, job),
+            profile_id=pid,
+            job=cards[job],
+            variants={},
+            strata={
+                "source": facts[job].source,
+                "employment": facts[job].engagement,
+                "poster": facts[job].poster,
+                "pool": "resume-5c3",
+            },
+        )
+        for pid, job in split
+    ]
+    FILL.mkdir(parents=True, exist_ok=True)
+    write_jsonl(FILL / "pairs.jsonl", pairs)
+    print(f"wrote {len(pairs)} pairs to {FILL}/pairs.jsonl")
+    return 0
 
 
 def rows(parser: str) -> list[dict[str, Any]]:
@@ -313,9 +388,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--parser", choices=PARSERS, required=True)
     s.add_argument("--profiles", default="")
     sub.add_parser("pending")
+    sub.add_parser("build-pairs")
     r = sub.add_parser("report")
     r.add_argument("--out", type=Path)
     args = ap.parse_args(argv)
+    if args.command == "build-pairs":
+        return asyncio.run(cmd_build_pairs())
     if args.command == "search":
         only = [p for p in args.profiles.split(",") if p]
         return asyncio.run(cmd_search(args.parser, only))
