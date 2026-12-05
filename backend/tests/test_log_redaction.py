@@ -32,6 +32,7 @@ def test_personal_values_are_replaced(text: str, expected: str) -> None:
         "2026-12-04T07:01:02.123+00:00",
         "975c24bb-aa9d-47b2-98a4-c32f1bbff9bb",
         "took 1790.4 s",
+        "00000000-0000-0000-0000-000000000001",
     ],
 )
 def test_ids_numbers_and_times_are_kept(text: str) -> None:

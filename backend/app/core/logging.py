@@ -34,7 +34,8 @@ def _phone(match: re.Match[str]) -> str:
     text = match.group()
     digits = sum(ch.isdigit() for ch in text)
     separated = text.startswith("+") or any(ch in text for ch in " ()-")
-    return "[phone]" if digits >= 9 and separated else text
+    # E.164 numbers have at most 15 digits; an all-digit UUID has 32.
+    return "[phone]" if 9 <= digits <= 15 and separated else text
 
 
 def redact(text: str) -> str:
