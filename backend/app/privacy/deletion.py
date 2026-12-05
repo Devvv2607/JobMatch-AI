@@ -9,7 +9,9 @@
 User-owned tables are found in the database at run time (every table with a `user_id`
 column), not from a list, so a table added later is covered without a change here.
 tests/test_deletion.py fills every such table and checks nothing of the user's is left.
-Redis keys are found by the user id in their name. "Delete my data" keeps the usage
+Redis keys are found by the user id in their name, and so are queued arq jobs (a parse's
+job id names the user). Resume files on the volume are found through the user's rows
+before those are deleted, and removed after the commit. "Delete my data" keeps the usage
 counters (the daily AI quota and per-user rate limits: an id and a count, nothing else),
 so deleting data can't be used to reset them; deleting the account removes them too.
 """
@@ -52,6 +54,8 @@ _USER_TABLES_SQL = text(
 class Deleted:
     rows: dict[str, int] = field(default_factory=dict)
     redis_keys: int = 0
+    files: int = 0
+    traces: int = 0
     account: bool = False
 
 
@@ -75,6 +79,8 @@ async def delete_user_data(
     checked under a row lock in the same transaction, so a sign-in that lands between the
     cron's selection and this call keeps the account. Returns an empty result if not."""
     result = Deleted(account=account)
+    from app.resume.store import user_file_keys
+
     if inactive_before is not None:
         still_inactive = await session.scalar(
             select(User.id)
@@ -84,6 +90,7 @@ async def delete_user_data(
         if still_inactive is None:
             await session.rollback()
             return result
+    file_keys = await user_file_keys(session, user_id)
     for table in await user_owned_tables(session):
         if table in LOGIN_TABLES and not account:
             continue
@@ -97,6 +104,8 @@ async def delete_user_data(
         gone = await session.execute(delete(User).where(User.id == user_id))
         result.rows["users"] = gone.rowcount or 0  # type: ignore[attr-defined]
     await session.commit()
+    result.files = delete_files(file_keys)
+    result.traces = await _delete_traces(user_id)
     try:
         result.redis_keys = await delete_user_keys(redis, user_id, counters=account)
     except RedisError:
@@ -110,15 +119,49 @@ async def delete_user_data(
             "account": account,
             "rows": sum(result.rows.values()),
             "redis_keys": result.redis_keys,
+            "files": result.files,
+            "traces": result.traces,
         },
     )
     return result
 
 
-async def delete_user_keys(redis: Redis, user_id: uuid.UUID, *, counters: bool = True) -> int:
-    """Every Redis key naming the user id (the search cache and, with `counters`, the AI
-    quota and per-user rate limits)."""
+async def _delete_traces(user_id: uuid.UUID) -> int:
+    """LLM traces carry a hashed user id (app/core/tracing.py); delete them by it. A
+    tracer that can't be reached is logged: the rows are already gone."""
+    from app.core.tracing import delete_user_traces
+
+    try:
+        return await delete_user_traces(user_id)
+    except Exception:
+        logger.warning("user traces not deleted", extra={"user_id": str(user_id)})
+        return 0
+
+
+def delete_files(keys: list[str]) -> int:
+    """Removes the user's resume files. A file that fails to go is logged (its row is
+    gone, so it can no longer be decrypted by anyone: the blob is bound to the user)."""
+    from app.resume import storage
+
     deleted = 0
+    for key in keys:
+        try:
+            deleted += storage.delete_file(key)
+        except OSError:
+            logger.warning("resume file not deleted", extra={"file_key": key})
+    return deleted
+
+
+async def delete_user_keys(redis: Redis, user_id: uuid.UUID, *, counters: bool = True) -> int:
+    """Every Redis key naming the user id (the search cache, parse progress and arq job
+    keys and, with `counters`, the AI quota and per-user rate limits), and the user's
+    jobs waiting in the arq queue."""
+    deleted = 0
+    queued = [
+        member async for member in redis.zscan_iter("arq:queue", match=f"*{user_id}*", count=500)
+    ]
+    if queued:
+        deleted += await redis.zrem("arq:queue", *(member for member, _score in queued))
     batch: list[str | bytes] = []
     async for key in redis.scan_iter(match=f"*{user_id}*", count=500):
         name = key.decode() if isinstance(key, bytes) else key

@@ -327,5 +327,6 @@ describe("Profile page", () => {
     }
     await user.click(screen.getByRole("button", { name: "Clear my data" }));
     await expectNoAxeViolations(container);
-  });
+    // Long: many screens and axe runs; near the 5 s default on a busy machine.
+  }, 15_000);
 });

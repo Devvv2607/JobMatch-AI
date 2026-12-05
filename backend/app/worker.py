@@ -31,6 +31,7 @@ from app.core.logging import configure_logging
 from app.core.redis import redis
 from app.ingest.freshness import freshness
 from app.ingest.lock import IngestLockedError, ingest_lock, lock_holder
+from app.resume import ARQ_TIMEOUT_SECONDS as RESUME_ARQ_TIMEOUT
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,47 @@ async def purge_refresh_tokens(ctx: dict[Any, Any]) -> int:
         await session.commit()
     logger.info("purged expired refresh tokens", extra={"deleted": deleted})
     return deleted
+
+
+async def purge_llm_cache(ctx: dict[Any, Any]) -> int:
+    """Deletes llm_cache rows older than LLM_CACHE_MAX_AGE_DAYS (30). Idempotent."""
+    from app.core.llm.cache import PostgresLLMCache
+
+    deleted = await PostgresLLMCache(
+        SessionLocal, get_settings().llm_cache_max_age_days
+    ).purge_expired()
+    logger.info("purged expired llm cache rows", extra={"deleted": deleted})
+    return deleted
+
+
+async def parse_resume(
+    ctx: dict[Any, Any], user_id: str, parse_id: str, choice: str | None = None
+) -> str:
+    """Parses one uploaded resume (app/resume/jobs.py). Imported here, not at startup,
+    so the worker boots without the parsing code."""
+    from app.resume.jobs import parse_resume as run
+
+    return await run(ctx, user_id, parse_id, choice)
+
+
+async def expire_resume_parses(ctx: dict[Any, Any]) -> int:
+    """Deletes unconfirmed parses older than RESUME_PARSE_EXPIRY_DAYS (7) with everything
+    they made (app/resume/store.py). Idempotent."""
+    from app.resume.store import expire_parses
+
+    async with SessionLocal() as session:
+        return await expire_parses(session, redis)
+
+
+async def fail_stale_parses(ctx: dict[Any, Any]) -> int:
+    """Fails parses stuck in `extracting` (a worker restart) after
+    RESUME_PARSE_STALE_MINUTES, and `queued` parses whose job is gone from Redis."""
+    from app.resume.store import fail_stale
+
+    async with SessionLocal() as session:
+        return await fail_stale(
+            session, minutes=get_settings().resume_parse_stale_minutes, redis=ctx.get("redis")
+        )
 
 
 async def delete_inactive_accounts(ctx: dict[Any, Any]) -> int:
@@ -167,6 +209,9 @@ async def enqueue_catchup_if_stale(
 def cron_jobs(settings: Settings) -> list[CronJob]:
     jobs = [
         cron(purge_refresh_tokens, hour=3, minute=0, run_at_startup=True),
+        cron(purge_llm_cache, hour=3, minute=10, run_at_startup=True, unique=True),
+        cron(expire_resume_parses, hour=3, minute=15, run_at_startup=True, unique=True),
+        cron(fail_stale_parses, minute=set(range(0, 60, 5)), run_at_startup=True, unique=True),
         cron(delete_inactive_accounts, hour=3, minute=20, unique=True),
     ]
     if settings.backup_enabled:
@@ -217,7 +262,12 @@ class WorkerSettings:
     # Enqueue-able by name (the catch-up); the cron entry below schedules the same task.
     # keep_result=0: a finished catch-up leaves no result key, which would make arq refuse
     # the next catch-up (same job id) for an hour.
-    functions: ClassVar = [func(ingest_jobs, keep_result=0)]
+    # parse_resume: one try (a parse interrupted by a restart is failed by the stale
+    # check and retried by the user), its own limits inside (app/resume/jobs.py).
+    functions: ClassVar = [
+        func(ingest_jobs, keep_result=0),
+        func(parse_resume, timeout=RESUME_ARQ_TIMEOUT, max_tries=1, keep_result=0),
+    ]
     cron_jobs: ClassVar = cron_jobs(get_settings())
     # Cron hours are read in this zone (the purge at 03:00 too).
     timezone = ZoneInfo(get_settings().ingest_cron_timezone)

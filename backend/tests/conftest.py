@@ -13,6 +13,7 @@ import os
 import socket
 import tempfile
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy.engine import make_url
@@ -57,6 +58,7 @@ TEST_OVERRIDES = {
     "CORS_ORIGINS": "http://localhost:3000",
     # A throwaway key, set explicitly (CI has no .env). Never a real key.
     "PROFILE_ENCRYPTION_KEY": "dGVzdC1vbmx5LWtleS1ub3QtZm9yLXJlYWwtZGF0YSE=",
+    "RESUME_STORAGE_DIR": tempfile.mkdtemp(prefix="resumes-test-"),
 }
 os.environ.update(TEST_OVERRIDES)
 # Not a Settings field, but read by prometheus_client: tests use the single-process
@@ -133,6 +135,8 @@ async def _clean_state() -> AsyncIterator[None]:
     async with engine.begin() as conn:
         await conn.execute(text("TRUNCATE users, llm_cache, companies, jobs, ingest_runs CASCADE"))
     await redis.flushdb()
+    for leftover in Path(os.environ["RESUME_STORAGE_DIR"]).iterdir():
+        leftover.unlink()
     yield
 
 

@@ -46,8 +46,8 @@ typecheck: ## Mypy, strict
 migrate:   ## Apply database migrations
 	docker compose run --rm migrate
 
-openapi:   ## Regenerate frontend/openapi.json and the TypeScript API types
-	docker compose run --rm --no-deps -T api python -m scripts.export_openapi > frontend/openapi.json && npm --prefix frontend run gen:api
+openapi:   ## Regenerate frontend/openapi.json and the TypeScript API types (from the working tree)
+	MSYS_NO_PATHCONV=1 docker compose run --rm --no-deps -T $(CODE_MOUNTS) -v ./backend/scripts:/app/scripts api python -m scripts.export_openapi > frontend/openapi.json && npm --prefix frontend run gen:api
 
 ingest:    ## Fetch every source, normalise, dedup, embed (one run)
 	docker compose run --rm ingest python -m app.ingest.cli run

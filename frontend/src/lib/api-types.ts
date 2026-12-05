@@ -224,10 +224,36 @@ export interface paths {
         /**
          * Delete My Data
          * @description Delete everything stored about the user (profile, dealbreakers, saved and
-         *     not-for-me marks, task records, cached searches) and keep the account, so they stay
+         *     not-for-me marks, resumes and their files, parses, settings, task records, cached
+         *     searches) and keep the account, so they stay
          *     signed in.
          */
         delete: operations["delete_my_data_api_v1_me_data_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Settings Doc
+         * @description Where resumes are read (`parse_provider`: groq, local, or null before the first
+         *     choice) and whether the original file is deleted after a parse is confirmed.
+         */
+        get: operations["get_settings_doc_api_v1_me_settings_get"];
+        /**
+         * Put Settings Doc
+         * @description Replace the settings. A parse already running keeps the provider it started with.
+         */
+        put: operations["put_settings_doc_api_v1_me_settings_put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -275,6 +301,157 @@ export interface paths {
          *     user to pick one.
          */
         post: operations["normalize_profile_api_v1_profile_normalized_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/resumes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Resumes */
+        get: operations["get_resumes_api_v1_resumes_get"];
+        put?: never;
+        /**
+         * Upload Resume
+         * @description Upload a resume (PDF or DOCX, up to 5 MB) to be parsed in the background. Needs a
+         *     parse choice saved first (PUT /me/settings). A newer upload replaces one still
+         *     waiting for review; the confirmed resume stays until the new one is confirmed.
+         */
+        post: operations["upload_resume_api_v1_resumes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/resumes/original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Original
+         * @description Delete the confirmed resume's original file. Its text, spans and the profile stay.
+         */
+        delete: operations["delete_original_api_v1_resumes_original_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/resumes/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Discard Pending
+         * @description Throw away an upload that isn't confirmed (its parse, text and file).
+         */
+        delete: operations["discard_pending_api_v1_resumes_pending_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/resumes/{resume_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Parse
+         * @description Save the reviewed fields to the profile. Every low-confidence suggestion must be
+         *     kept, edited or removed explicitly. Field, skills and years replace the profile's;
+         *     the level is added to the chosen seniority levels; other preferences and
+         *     dealbreakers stay. The resume becomes the confirmed one
+         *     (the previous one, its file and spans, are deleted).
+         */
+        post: operations["confirm_parse_api_v1_resumes__resume_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/resumes/{resume_id}/continue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Continue Parse
+         * @description After `needs_choice` (name not found): `continue` sends the text to the chosen
+         *     provider anyway (contacts and hidden text still hidden), `local` parses this resume
+         *     on this server only, `rules_only` skips the LLM.
+         */
+        post: operations["continue_parse_api_v1_resumes__resume_id__continue_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/resumes/{resume_id}/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Parse
+         * @description The parse's state. When `reviewing`, also the suggestions and the resume text
+         *     their spans point into.
+         */
+        get: operations["get_parse_api_v1_resumes__resume_id__parse_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/resumes/{resume_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Parse
+         * @description Try a failed parse again (after a timeout or an interruption). `switch_to_groq`
+         *     changes the user's saved consent to Groq, and this parse with it.
+         */
+        post: operations["retry_parse_api_v1_resumes__resume_id__retry_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -405,6 +582,49 @@ export interface components {
             skills: number | null;
         };
         /**
+         * ConfirmRequest
+         * @description POST /resumes/{id}/confirm. Every low-confidence item must be listed in `items`
+         *     (kept or edited) or in `removed`; nothing is confirmed by omission.
+         */
+        ConfirmRequest: {
+            /**
+             * Include Internships
+             * @default false
+             */
+            include_internships: boolean;
+            /** Items */
+            items: components["schemas"]["ConfirmedItem"][];
+            /** Removed */
+            removed?: string[];
+        };
+        /**
+         * ConfirmedItem
+         * @description One item the user kept, as reviewed: the original id, or `id: null` for a field
+         *     added by hand. An edited value keeps its span and becomes source `user`.
+         */
+        ConfirmedItem: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "skill" | "title" | "employer" | "date_range" | "years" | "internship_years" | "degree" | "institution" | "graduation_year" | "level" | "field";
+            /** Id */
+            id?: string | null;
+            /** Value */
+            value: string;
+        };
+        /**
+         * ContinueChoice
+         * @description POST /resumes/{id}/continue, after `needs_choice` (name not found).
+         */
+        ContinueChoice: {
+            /**
+             * Choice
+             * @enum {string}
+             */
+            choice: "continue" | "local" | "rules_only";
+        };
+        /**
          * Credentials
          * @example {
          *       "email": "asha@example.com",
@@ -447,6 +667,18 @@ export interface components {
              * @description Stored profiles removed (0 or 1)
              */
             profile: number;
+            /**
+             * Resume Files
+             * @description Original resume files removed
+             * @default 0
+             */
+            resume_files: number;
+            /**
+             * Resumes
+             * @description Uploaded resumes removed (pending and confirmed)
+             * @default 0
+             */
+            resumes: number;
             /**
              * Tasks
              * @description Background task records removed
@@ -688,12 +920,58 @@ export interface components {
              */
             status: "ok";
         };
+        /** HiddenFinding */
+        HiddenFinding: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "white" | "tiny" | "off_page" | "invisible" | "vanish";
+            span: components["schemas"]["Span"];
+            /** Text */
+            text: string;
+        };
         /** IngestState */
         IngestState: {
             /** Last Success At */
             last_success_at: string | null;
             /** Stale */
             stale: boolean;
+        };
+        /**
+         * Item
+         * @description One suggested fact. `span`/`quote` are None only for a field the user added by
+         *     hand, or a derived value (total years) whose evidence is in `evidence`.
+         */
+        Item: {
+            /**
+             * Confidence
+             * @enum {string}
+             */
+            confidence: "high" | "low";
+            /** Evidence */
+            evidence?: components["schemas"]["Span"][];
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "skill" | "title" | "employer" | "date_range" | "years" | "internship_years" | "degree" | "institution" | "graduation_year" | "level" | "field";
+            /** Group */
+            group?: string | null;
+            /** Id */
+            id: string;
+            /** Note */
+            note?: string | null;
+            /** Quote */
+            quote?: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "rule" | "llm" | "user";
+            span?: components["schemas"]["Span"] | null;
+            /** Value */
+            value: string;
         };
         /**
          * JobFeedbackItem
@@ -939,6 +1217,86 @@ export interface components {
              */
             strict: boolean;
         };
+        /**
+         * ParseResult
+         * @description What a parse produced, waiting for review. Stored encrypted.
+         */
+        ParseResult: {
+            /** Hidden */
+            hidden?: components["schemas"]["HiddenFinding"][];
+            /** Items */
+            items?: components["schemas"]["Item"][];
+            /** Notes */
+            notes?: string[];
+            /**
+             * Pages
+             * @default 0
+             */
+            pages: number;
+            /**
+             * Text Chars
+             * @default 0
+             */
+            text_chars: number;
+        };
+        /**
+         * ParseStatusOut
+         * @description GET /resumes/{id}/parse.
+         */
+        ParseStatusOut: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * High Confidence
+             * @default 0
+             */
+            high_confidence: number;
+            /** Llm Provider */
+            llm_provider?: string | null;
+            /**
+             * Low Confidence
+             * @default 0
+             */
+            low_confidence: number;
+            /**
+             * Message
+             * @description The plain message for the reason
+             */
+            message?: string | null;
+            /**
+             * Parse Id
+             * Format: uuid
+             */
+            parse_id: string;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "groq" | "local";
+            /**
+             * Reason
+             * @description Reason code when failed or needs_choice
+             */
+            reason?: string | null;
+            result?: components["schemas"]["ParseResult"] | null;
+            /**
+             * Resume Id
+             * Format: uuid
+             */
+            resume_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "extracting" | "needs_choice" | "reviewing" | "failed" | "confirmed";
+            /** Step */
+            step?: ("text" | "details") | null;
+            /** Text */
+            text?: string | null;
+        };
         /** PoolSummary */
         PoolSummary: {
             /**
@@ -1053,6 +1411,36 @@ export interface components {
              * @enum {string}
              */
             status: "ready" | "not_ready";
+        };
+        /**
+         * ResumeSummary
+         * @description The confirmed resume and any upload still being parsed or reviewed.
+         */
+        ResumeSummary: {
+            /** Confirmed At */
+            confirmed_at?: string | null;
+            /** Confirmed Filename */
+            confirmed_filename?: string | null;
+            /** Confirmed Id */
+            confirmed_id?: string | null;
+            /**
+             * Has Original
+             * @default false
+             */
+            has_original: boolean;
+            /** Pending Id */
+            pending_id?: string | null;
+            /** Pending Status */
+            pending_status?: string | null;
+        };
+        /** RetryRequest */
+        RetryRequest: {
+            /**
+             * Switch To Groq
+             * @description Also change the saved choice to Groq (only when the user clicked it)
+             * @default false
+             */
+            switch_to_groq: boolean;
         };
         /** RuleBreach */
         RuleBreach: {
@@ -1256,6 +1644,13 @@ export interface components {
              */
             missing: string[];
         };
+        /** Span */
+        Span: {
+            /** End */
+            end: number;
+            /** Start */
+            start: number;
+        };
         /** StageRanks */
         StageRanks: {
             /**
@@ -1346,6 +1741,24 @@ export interface components {
              */
             updated_at: string;
         };
+        /** UploadAccepted */
+        UploadAccepted: {
+            /**
+             * Parse Id
+             * Format: uuid
+             */
+            parse_id: string;
+            /**
+             * Resume Id
+             * Format: uuid
+             */
+            resume_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "extracting" | "needs_choice" | "reviewing" | "failed" | "confirmed";
+        };
         /** UserOut */
         UserOut: {
             /**
@@ -1360,6 +1773,16 @@ export interface components {
              * Format: uuid
              */
             id: string;
+        };
+        /** UserSettingsDoc */
+        UserSettingsDoc: {
+            /**
+             * Delete Original After Parse
+             * @default false
+             */
+            delete_original_after_parse: boolean;
+            /** Parse Provider */
+            parse_provider?: ("groq" | "local") | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1942,6 +2365,95 @@ export interface operations {
             };
         };
     };
+    get_settings_doc_api_v1_me_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSettingsDoc"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_settings_doc_api_v1_me_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserSettingsDoc"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSettingsDoc"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     get_profile_api_v1_profile_get: {
         parameters: {
             query?: never;
@@ -2108,6 +2620,558 @@ export interface operations {
                 };
             };
             /** @description Saving profiles is switched off (no key) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_resumes_api_v1_resumes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumeSummary"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Retry-After says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Storing resumes is switched off (no key) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    upload_resume_api_v1_resumes_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The file's name, percent-encoded */
+                "x-filename"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadAccepted"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `consent_required`: choose a parse option; `conflict`: another upload is being saved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `resume_rejected`, details[0].reason */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Retry-After says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Storing resumes is switched off (no key) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_original_api_v1_resumes_original_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Retry-After says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Storing resumes is switched off (no key) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    discard_pending_api_v1_resumes_pending_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Retry-After says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Storing resumes is switched off (no key) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    confirm_parse_api_v1_resumes__resume_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resume_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredProfile"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Retry-After says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Storing resumes is switched off (no key) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    continue_parse_api_v1_resumes__resume_id__continue_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resume_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContinueChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParseStatusOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Retry-After says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Storing resumes is switched off (no key) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_parse_api_v1_resumes__resume_id__parse_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resume_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParseStatusOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Retry-After says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Storing resumes is switched off (no key) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    retry_parse_api_v1_resumes__resume_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resume_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParseStatusOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Retry-After says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Storing resumes is switched off (no key) */
             503: {
                 headers: {
                     [name: string]: unknown;

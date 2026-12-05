@@ -65,6 +65,15 @@ function match(method: string, path: string): Handler | undefined {
   return undefined;
 }
 
+/** JSON bodies as objects; anything else (an uploaded file) as its text. */
+function parseBody(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
 export async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const request = input instanceof Request ? input : new Request(input, init);
   const url = new URL(request.url);
@@ -72,7 +81,7 @@ export async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): P
   calls.push({
     method: request.method,
     path: url.pathname,
-    body: text ? (JSON.parse(text) as unknown) : undefined,
+    body: text ? parseBody(text) : undefined,
     auth: request.headers.get("Authorization"),
   });
   const handler = match(request.method, url.pathname);

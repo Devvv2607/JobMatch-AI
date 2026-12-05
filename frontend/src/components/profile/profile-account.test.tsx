@@ -41,6 +41,8 @@ beforeEach(async () => {
     account = { ...((await request.json()) as StoredProfile), updated_at: "2026-12-03T00:00:00.000Z" };
     return json(account);
   });
+  fakeApi.on("GET /api/v1/me/settings", () => json({ parse_provider: null, delete_original_after_parse: false }));
+  fakeApi.on("GET /api/v1/resumes", () => json({ confirmed_id: null, has_original: false, pending_id: null }));
   setMode({ kind: "account", userId: "u1", accessToken: "t" });
   await act(() => loadAccountProfile());
 });
@@ -169,8 +171,20 @@ describe("a salary currency that left the rate table", () => {
 
 describe("removedText", () => {
   it("names what was deleted, and says when there was nothing", () => {
-    const none = { profile: 0, feedback: 0, tasks: 0, other_rows: 0, cached_items: 0, account_deleted: false };
+    const none = {
+      profile: 0,
+      feedback: 0,
+      tasks: 0,
+      resumes: 0,
+      resume_files: 0,
+      other_rows: 0,
+      cached_items: 0,
+      account_deleted: false,
+    };
     expect(removedText(none)).toBe("There was nothing stored to delete. You’re still signed in.");
     expect(removedText({ ...none, feedback: 1 })).toBe("Deleted 1 saved or hidden job. You’re still signed in.");
+    expect(removedText({ ...none, resumes: 2, resume_files: 1 })).toBe(
+      "Deleted 2 resumes and their files. You’re still signed in.",
+    );
   });
 });

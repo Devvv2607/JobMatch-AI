@@ -1,8 +1,7 @@
 # Privacy: what is stored, how it is protected, and how it is deleted
 
-This covers Phase 5c-1 (accounts and the server-side profile). Resume files, resume text
-and parses arrive in 5c-2 and will be added here then (brief `docs/briefs/phase-5c.md`,
-section 5).
+This covers Phase 5c-1 (accounts and the server-side profile) and 5c-2 (resume parsing;
+brief `docs/briefs/phase-5c.md`, section 5).
 
 ## What is stored
 
@@ -13,7 +12,13 @@ section 5).
 | Last activity | `users.last_active_at` | Timestamp | The account is deleted |
 | Profile: field, skills, years, preferences, dealbreakers | `candidate_profiles.data_encrypted` | AES-256-GCM ciphertext | "Delete my data", account deletion, or 12 months without sign-in |
 | Saved and hidden jobs, with the reason and note | `job_feedback.data_encrypted` | AES-256-GCM ciphertext, one row per job | The same |
-| Match explanation sentences | Postgres `llm_cache` | Plain model output (may name skills); no user id, input not stored | No expiry; not reached by deletion (see below) |
+| Match explanation sentences | Postgres `llm_cache` | Plain model output (may name skills); no user id, input not stored | 30 days (not served after, deleted daily at 03:10); not reached by deletion (see below) |
+| Resume parse choice and "delete the original" setting | `user_settings.data_encrypted` | AES-256-GCM ciphertext | "Delete my data", account deletion, or inactivity |
+| Resume file (PDF/DOCX) | `resumedata` volume, `/data/resumes/<random key>.bin` | AES-256-GCM, bound to the user and key | Replaced by the next confirmed resume; deleted when the next resume is confirmed if the user turned on "delete the original"; at once if they press "Delete the original file"; deleted when a file can't be read; on any deletion |
+| Resume text (one immutable version) and file name | `resumes.text_encrypted`, `resumes.meta_encrypted` | AES-256-GCM | Replaced by the next confirmed resume; deletion |
+| Parse result waiting for review | `resume_parses.result_encrypted` | AES-256-GCM | Confirmation (then cleared), or **7 days unconfirmed** (the upload and everything it made is deleted, daily at 03:15), or deletion |
+| Confirmed facts with their source spans | `resume_spans.data_encrypted` (offsets plain) | AES-256-GCM | Replaced by the next confirmed resume; deletion |
+| Parse job in the queue | Redis `arq:queue`, `arq:job:resume:<user id>:<parse id>` | Ids only, no text | The job runs, or deletion |
 | Cached search responses | Redis `search:v2:<user id>:*` | Plain JSON, **only for searches that send their own profile** (the eval harness). A search with the stored profile is never cached | `SEARCH_CACHE_SECONDS` (default 300 s), or deletion |
 
 **No profile field is stored in plain text** (owner decisions, 2026-12-03). In Postgres
@@ -108,6 +113,9 @@ What it removes:
 
 - every row in every table with a `user_id` column, found at run time from
   `information_schema`, not from a hand-kept list;
+- the user's resume files on disk (their keys are collected before the rows go);
+- queued resume parse jobs (`arq:queue` entries naming the user);
+- LLM traces under the user's hashed id, when a tracer is configured;
 - every Redis key containing the user id: cached searches always; the AI quota and
   per-user rate-limit counters only with the account.
   Failed sign-in counters are keyed by a hash of the email, not the user id; they are not
@@ -141,9 +149,25 @@ goes to Groq or a local model, never to Gemini.
   `data_class="personal"`.
 - **Its answers are cached in Postgres** (`llm_cache`), keyed by a hash of the prompt and
   input. The row holds the model's sentence, never the input. The table is shared and has
-  no user id, so deletion does not remove these sentences, and they don't expire. A
-  sentence can mention the user's skills (for example "Your Python and SQL match…").
-- 5c-2 (resume parsing) adds more personal calls; they will be listed here.
+  no user id, so deletion does not remove these sentences. They expire after 30 days
+  (`LLM_CACHE_MAX_AGE_DAYS`): an older row is never served, and a daily job at 03:10
+  deletes it. A sentence can mention the user's skills (for example "Your Python and SQL
+  match…").
+- **Resume parsing (5c-2)** is the other personal call. The user chooses, with no
+  default: **Groq** ("Sent to Groq only to read it, with your name and contact details
+  hidden", with a link to Groq's privacy policy; we make no claim about Groq's
+  retention) or **this server only** (a local model if one runs; otherwise our rules
+  alone). Under "this server only" Groq is never called, even on a timeout (tested).
+  Gemini is never used.
+- **What is sent:** the visible text only, with the name, emails, phones and links
+  replaced by same-length placeholders, and hidden text (white, tiny, off-page, invisible
+  or Word-hidden) removed. If no name is found, the user is asked before anything is sent.
+  Resume calls are never cached.
+- **Logs and traces:** logs carry ids, states, timings and memory, never resume text; the
+  JSON formatter also replaces emails, phones and tokens, and pdfminer's DEBUG output
+  (which prints document text) is switched off. LLM traces, when a tracer is configured
+  (none is by default), get personal text as `[personal: N chars]` and the user as a keyed
+  hash of their id, and "Delete my data" deletes them by that hash.
 
 ## A salary currency that leaves the rate table
 

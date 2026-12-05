@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/button";
 import { ConfirmDialog, ErrorSummary, focusField } from "@/components/form/controls";
 import { SaveFailed } from "@/components/profile/save-failed";
+import { ResumeSection } from "@/components/resume/resume-section";
 import { SiteHeader } from "@/components/site-header";
 import { useAuthOptional } from "@/lib/auth";
 import { country, label } from "@/lib/format";
@@ -43,14 +44,12 @@ import type { DealbreakerRule } from "@/lib/types";
 import {
   DealbreakerFields,
   LevelFields,
-  ResumeField,
   SkillsFields,
   WhereFields,
   dealbreakerOrder,
   fieldId,
   summaryItems,
   type FieldsProps,
-  type ResumeFile,
 } from "./fields";
 
 const SECTIONS: { id: Section; title: string; Fields: (props: FieldsProps) => React.ReactNode }[] = [
@@ -138,7 +137,7 @@ export function Profile({ editRule }: { editRule?: string } = {}) {
             {signedIn ? (
               <div className="mt-2 max-w-prose space-y-2 text-[0.9375rem] leading-relaxed text-muted">
                 <p>
-                  Your profile, dealbreakers and the jobs you saved or hid are stored in your account, encrypted. “Delete
+                  Your profile, dealbreakers, the jobs you saved or hid, and your resume are stored in your account, encrypted. “Delete
                   my data” removes all of it and keeps your sign-in. “Delete my account” removes the account too.
                 </p>
                 <p>
@@ -191,7 +190,7 @@ export function Profile({ editRule }: { editRule?: string } = {}) {
           >
             <p>
               {signedIn
-                ? "This deletes your profile, dealbreakers and saved and hidden jobs from your account and this browser. You stay signed in. It can’t be undone."
+                ? "This deletes your profile, dealbreakers, saved and hidden jobs, and your resume and its file from your account and this browser. You stay signed in. It can’t be undone."
                 : "This removes your profile and your saved and hidden jobs from this browser. It can’t be undone."}
             </p>
           </ConfirmDialog>
@@ -207,7 +206,7 @@ export function Profile({ editRule }: { editRule?: string } = {}) {
           >
             <p>
               This deletes the account for {auth.state.user.email} and everything stored in it: your profile,
-              dealbreakers and saved and hidden jobs. You’ll be signed out everywhere. It can’t be undone.
+              dealbreakers, saved and hidden jobs, and your resume. You’ll be signed out everywhere. It can’t be undone.
             </p>
           </ConfirmDialog>
         )}
@@ -221,6 +220,11 @@ export function removedText(report: DeletionReport): string {
   const parts: string[] = [];
   if (report.profile) parts.push("your profile and dealbreakers");
   if (report.feedback) parts.push(`${report.feedback} saved or hidden ${report.feedback === 1 ? "job" : "jobs"}`);
+  if (report.resumes) {
+    const one = report.resumes === 1;
+    const files = report.resume_files ? (one ? " and its file" : " and their files") : "";
+    parts.push(`${one ? "your resume" : `${report.resumes} resumes`}${files}`);
+  }
   const other = report.tasks + report.other_rows + report.cached_items;
   if (other) parts.push(`${other} cached ${other === 1 ? "item" : "items"}`);
   if (parts.length === 0) return "There was nothing stored to delete. You’re still signed in.";
@@ -322,7 +326,6 @@ function ProfileSections({ stored, editRule }: { stored: StoredProfile; editRule
   const [saveFailed, setSaveFailed] = useState<SaveResult | null>(null);
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
-  const [resume, setResume] = useState<ResumeFile | null>(null);
   const focusAfter = useRef<string | null>(editRule ? ruleFocusId(editRule, draftFromStored(stored)) : null);
 
   const baseline = draftFromStored(stored);
@@ -440,10 +443,9 @@ function ProfileSections({ stored, editRule }: { stored: StoredProfile; editRule
         <h2 id="resume-heading" className="font-serif text-2xl font-medium">
           Resume
         </h2>
-        <p className="mt-1 mb-4 text-[0.9375rem] text-muted">
-          Resume parsing is coming soon. For now, add your basics in the sections below.
-        </p>
-        <ResumeField file={resume} onChange={setResume} />
+        <div className="mt-4">
+          <ResumeSection />
+        </div>
       </section>
 
       {SECTIONS.map(({ id, title, Fields }) => {

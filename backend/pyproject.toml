@@ -25,6 +25,8 @@ dependencies = [
     "bm25s>=0.3.16",
     "pystemmer>=3.1.0",
     "cryptography>=51.0.0",
+    "defusedxml>=0.7.1",
+    "pdfminer-six>=20260107",
 ]
 
 [dependency-groups]
@@ -39,6 +41,9 @@ dev = [
     "pytest-xdist>=3.8.0",
     "openpyxl>=3.1.5",
     "types-openpyxl>=3.1.5.20261122",
+    "reportlab>=5.1.3",
+    "types-defusedxml>=0.7.0.20260504",
+    "python-docx>=1.2.0",
 ]
 
 [tool.uv]
@@ -59,6 +64,11 @@ ignore = [
 "alembic/**" = ["S101"]
 # Location and salary strings really contain en and em dashes; the rules must match them.
 "app/ingest/**" = ["RUF001", "RUF002", "RUF003"]
+# Resumes write date ranges with en and em dashes ("Jan 2020 – Present").
+"app/resume/**" = ["RUF001", "RUF002", "RUF003"]
+# Seeded, non-secret randomness: the synthetic resumes must be reproducible.
+"app/eval/synthetic_resumes.py" = ["S311", "RUF001", "RUF002", "RUF003"]
+"tests/test_resume_*.py" = ["S101", "S105", "S106", "S311", "RUF001", "RUF002", "RUF003"]
 "tests/test_ingest_*.py" = ["S101", "S105", "S106", "RUF001", "RUF002", "RUF003"]
 "tests/test_salary_text.py" = ["S101", "S105", "S106", "RUF001", "RUF002", "RUF003"]
 
@@ -71,7 +81,7 @@ exclude = ["alembic/"]
 
 [[tool.mypy.overrides]]
 # onnxruntime ships no type information.
-module = ["onnxruntime", "onnxruntime.*", "bm25s", "bm25s.*", "Stemmer"]
+module = ["onnxruntime", "onnxruntime.*", "bm25s", "bm25s.*", "Stemmer", "reportlab", "reportlab.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

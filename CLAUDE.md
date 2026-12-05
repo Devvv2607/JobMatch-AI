@@ -103,7 +103,7 @@ Evidence, not summary: say what isn't done and what you're unsure about.
 - In Git Bash, `MSYS_NO_PATHCONV=1` stops container paths being rewritten.
 - Scripted edits: Windows Python writes CRLF and heredocs can turn `"\n"` into real
   newlines. Prefer the Edit tool; otherwise write bytes, and check `grep -c $'\r'`.
-- Host-only mypy noise: 3 `resource` errors in `app/ingest/runner.py` (Unix module).
+- Host-only mypy noise: 3 `resource` errors in `app/core/memory.py` (Unix module).
 
 ## Guard rails (what the hook blocks)
 `.claude/hooks/guard.py` runs before every Bash and PowerShell command. It also checks the

@@ -58,6 +58,105 @@
         "title": "Components",
         "type": "object"
       },
+      "ConfirmRequest": {
+        "additionalProperties": false,
+        "description": "POST /resumes/{id}/confirm. Every low-confidence item must be listed in `items`\n(kept or edited) or in `removed`; nothing is confirmed by omission.",
+        "properties": {
+          "include_internships": {
+            "default": false,
+            "title": "Include Internships",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmedItem"
+            },
+            "maxItems": 400,
+            "title": "Items",
+            "type": "array"
+          },
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 400,
+            "title": "Removed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ConfirmRequest",
+        "type": "object"
+      },
+      "ConfirmedItem": {
+        "additionalProperties": false,
+        "description": "One item the user kept, as reviewed: the original id, or `id: null` for a field\nadded by hand. An edited value keeps its span and becomes source `user`.",
+        "properties": {
+          "field": {
+            "enum": [
+              "skill",
+              "title",
+              "employer",
+              "date_range",
+              "years",
+              "internship_years",
+              "degree",
+              "institution",
+              "graduation_year",
+              "level",
+              "field"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "value": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "value"
+        ],
+        "title": "ConfirmedItem",
+        "type": "object"
+      },
+      "ContinueChoice": {
+        "additionalProperties": false,
+        "description": "POST /resumes/{id}/continue, after `needs_choice` (name not found).",
+        "properties": {
+          "choice": {
+            "enum": [
+              "continue",
+              "local",
+              "rules_only"
+            ],
+            "title": "Choice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "choice"
+        ],
+        "title": "ContinueChoice",
+        "type": "object"
+      },
       "Credentials": {
         "examples": [
           {
@@ -110,6 +209,18 @@
           "profile": {
             "description": "Stored profiles removed (0 or 1)",
             "title": "Profile",
+            "type": "integer"
+          },
+          "resume_files": {
+            "default": 0,
+            "description": "Original resume files removed",
+            "title": "Resume Files",
+            "type": "integer"
+          },
+          "resumes": {
+            "default": 0,
+            "description": "Uploaded resumes removed (pending and confirmed)",
+            "title": "Resumes",
             "type": "integer"
           },
           "tasks": {
@@ -704,6 +815,37 @@
         "title": "Health",
         "type": "object"
       },
+      "HiddenFinding": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "white",
+              "tiny",
+              "off_page",
+              "invisible",
+              "vanish"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "span": {
+            "$ref": "#/components/schemas/Span"
+          },
+          "text": {
+            "maxLength": 400,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "span",
+          "text"
+        ],
+        "title": "HiddenFinding",
+        "type": "object"
+      },
       "IngestState": {
         "properties": {
           "last_success_at": {
@@ -728,6 +870,119 @@
           "stale"
         ],
         "title": "IngestState",
+        "type": "object"
+      },
+      "Item": {
+        "additionalProperties": false,
+        "description": "One suggested fact. `span`/`quote` are None only for a field the user added by\nhand, or a derived value (total years) whose evidence is in `evidence`.",
+        "properties": {
+          "confidence": {
+            "enum": [
+              "high",
+              "low"
+            ],
+            "title": "Confidence",
+            "type": "string"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Span"
+            },
+            "maxItems": 40,
+            "title": "Evidence",
+            "type": "array"
+          },
+          "field": {
+            "enum": [
+              "skill",
+              "title",
+              "employer",
+              "date_range",
+              "years",
+              "internship_years",
+              "degree",
+              "institution",
+              "graduation_year",
+              "level",
+              "field"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "id": {
+            "maxLength": 16,
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "source": {
+            "enum": [
+              "rule",
+              "llm",
+              "user"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Span"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "maxLength": 200,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "field",
+          "value",
+          "source",
+          "confidence"
+        ],
+        "title": "Item",
         "type": "object"
       },
       "JobFeedbackItem": {
@@ -1177,6 +1432,175 @@
         "title": "MinSalaryNative",
         "type": "object"
       },
+      "ParseResult": {
+        "additionalProperties": false,
+        "description": "What a parse produced, waiting for review. Stored encrypted.",
+        "properties": {
+          "hidden": {
+            "items": {
+              "$ref": "#/components/schemas/HiddenFinding"
+            },
+            "title": "Hidden",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "pages": {
+            "default": 0,
+            "title": "Pages",
+            "type": "integer"
+          },
+          "text_chars": {
+            "default": 0,
+            "title": "Text Chars",
+            "type": "integer"
+          }
+        },
+        "title": "ParseResult",
+        "type": "object"
+      },
+      "ParseStatusOut": {
+        "description": "GET /resumes/{id}/parse.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "high_confidence": {
+            "default": 0,
+            "title": "High Confidence",
+            "type": "integer"
+          },
+          "llm_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Provider"
+          },
+          "low_confidence": {
+            "default": 0,
+            "title": "Low Confidence",
+            "type": "integer"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plain message for the reason",
+            "title": "Message"
+          },
+          "parse_id": {
+            "format": "uuid",
+            "title": "Parse Id",
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "groq",
+              "local"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reason code when failed or needs_choice",
+            "title": "Reason"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParseResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resume_id": {
+            "format": "uuid",
+            "title": "Resume Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "extracting",
+              "needs_choice",
+              "reviewing",
+              "failed",
+              "confirmed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "enum": [
+                  "text",
+                  "details"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "resume_id",
+          "parse_id",
+          "status",
+          "provider",
+          "expires_at"
+        ],
+        "title": "ParseStatusOut",
+        "type": "object"
+      },
       "PoolSummary": {
         "properties": {
           "allowed": {
@@ -1493,6 +1917,88 @@
           "checks"
         ],
         "title": "Readiness",
+        "type": "object"
+      },
+      "ResumeSummary": {
+        "description": "The confirmed resume and any upload still being parsed or reviewed.",
+        "properties": {
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "confirmed_filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Filename"
+          },
+          "confirmed_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Id"
+          },
+          "has_original": {
+            "default": false,
+            "title": "Has Original",
+            "type": "boolean"
+          },
+          "pending_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Id"
+          },
+          "pending_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Status"
+          }
+        },
+        "title": "ResumeSummary",
+        "type": "object"
+      },
+      "RetryRequest": {
+        "properties": {
+          "switch_to_groq": {
+            "default": false,
+            "description": "Also change the saved choice to Groq (only when the user clicked it)",
+            "title": "Switch To Groq",
+            "type": "boolean"
+          }
+        },
+        "title": "RetryRequest",
         "type": "object"
       },
       "RuleBreach": {
@@ -2063,6 +2569,27 @@
         "title": "SkillMatch",
         "type": "object"
       },
+      "Span": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "minimum": 0.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "start": {
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "Span",
+        "type": "object"
+      },
       "StageRanks": {
         "properties": {
           "bm25": {
@@ -2296,6 +2823,39 @@
         "title": "TaskOut",
         "type": "object"
       },
+      "UploadAccepted": {
+        "properties": {
+          "parse_id": {
+            "format": "uuid",
+            "title": "Parse Id",
+            "type": "string"
+          },
+          "resume_id": {
+            "format": "uuid",
+            "title": "Resume Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "extracting",
+              "needs_choice",
+              "reviewing",
+              "failed",
+              "confirmed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resume_id",
+          "parse_id",
+          "status"
+        ],
+        "title": "UploadAccepted",
+        "type": "object"
+      },
       "UserOut": {
         "properties": {
           "created_at": {
@@ -2319,6 +2879,33 @@
           "created_at"
         ],
         "title": "UserOut",
+        "type": "object"
+      },
+      "UserSettingsDoc": {
+        "additionalProperties": false,
+        "properties": {
+          "delete_original_after_parse": {
+            "default": false,
+            "title": "Delete Original After Parse",
+            "type": "boolean"
+          },
+          "parse_provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "groq",
+                  "local"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parse Provider"
+          }
+        },
+        "title": "UserSettingsDoc",
         "type": "object"
       },
       "ValidationError": {
@@ -3082,7 +3669,7 @@
     },
     "/api/v1/me/data": {
       "delete": {
-        "description": "Delete everything stored about the user (profile, dealbreakers, saved and\nnot-for-me marks, task records, cached searches) and keep the account, so they stay\nsigned in.",
+        "description": "Delete everything stored about the user (profile, dealbreakers, saved and\nnot-for-me marks, resumes and their files, parses, settings, task records, cached\nsearches) and keep the account, so they stay\nsigned in.",
         "operationId": "delete_my_data_api_v1_me_data_delete",
         "responses": {
           "200": {
@@ -3122,6 +3709,118 @@
           }
         ],
         "summary": "Delete My Data",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/settings": {
+      "get": {
+        "description": "Where resumes are read (`parse_provider`: groq, local, or null before the first\nchoice) and whether the original file is deleted after a parse is confirmed.",
+        "operationId": "get_settings_doc_api_v1_me_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSettingsDoc"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Settings Doc",
+        "tags": [
+          "me"
+        ]
+      },
+      "put": {
+        "description": "Replace the settings. A parse already running keeps the provider it started with.",
+        "operationId": "put_settings_doc_api_v1_me_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserSettingsDoc"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSettingsDoc"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Settings Doc",
         "tags": [
           "me"
         ]
@@ -3343,6 +4042,724 @@
         "summary": "Normalize Profile",
         "tags": [
           "profile"
+        ]
+      }
+    },
+    "/api/v1/resumes": {
+      "get": {
+        "operationId": "get_resumes_api_v1_resumes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumeSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Retry-After says when to try again"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Storing resumes is switched off (no key)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Resumes",
+        "tags": [
+          "resumes"
+        ]
+      },
+      "post": {
+        "description": "Upload a resume (PDF or DOCX, up to 5 MB) to be parsed in the background. Needs a\nparse choice saved first (PUT /me/settings). A newer upload replaces one still\nwaiting for review; the confirmed resume stays until the new one is confirmed.",
+        "operationId": "upload_resume_api_v1_resumes_post",
+        "parameters": [
+          {
+            "description": "The file's name, percent-encoded",
+            "in": "header",
+            "name": "x-filename",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The file's name, percent-encoded",
+              "title": "X-Filename"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`consent_required`: choose a parse option; `conflict`: another upload is being saved"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`resume_rejected`, details[0].reason"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Retry-After says when to try again"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Storing resumes is switched off (no key)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Upload Resume",
+        "tags": [
+          "resumes"
+        ]
+      }
+    },
+    "/api/v1/resumes/original": {
+      "delete": {
+        "description": "Delete the confirmed resume's original file. Its text, spans and the profile stay.",
+        "operationId": "delete_original_api_v1_resumes_original_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Retry-After says when to try again"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Storing resumes is switched off (no key)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Original",
+        "tags": [
+          "resumes"
+        ]
+      }
+    },
+    "/api/v1/resumes/pending": {
+      "delete": {
+        "description": "Throw away an upload that isn't confirmed (its parse, text and file).",
+        "operationId": "discard_pending_api_v1_resumes_pending_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Retry-After says when to try again"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Storing resumes is switched off (no key)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Discard Pending",
+        "tags": [
+          "resumes"
+        ]
+      }
+    },
+    "/api/v1/resumes/{resume_id}/confirm": {
+      "post": {
+        "description": "Save the reviewed fields to the profile. Every low-confidence suggestion must be\nkept, edited or removed explicitly. Field, skills and years replace the profile's;\nthe level is added to the chosen seniority levels; other preferences and\ndealbreakers stay. The resume becomes the confirmed one\n(the previous one, its file and spans, are deleted).",
+        "operationId": "confirm_parse_api_v1_resumes__resume_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resume_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Resume Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredProfile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Retry-After says when to try again"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Storing resumes is switched off (no key)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm Parse",
+        "tags": [
+          "resumes"
+        ]
+      }
+    },
+    "/api/v1/resumes/{resume_id}/continue": {
+      "post": {
+        "description": "After `needs_choice` (name not found): `continue` sends the text to the chosen\nprovider anyway (contacts and hidden text still hidden), `local` parses this resume\non this server only, `rules_only` skips the LLM.",
+        "operationId": "continue_parse_api_v1_resumes__resume_id__continue_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resume_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Resume Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContinueChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParseStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Retry-After says when to try again"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Storing resumes is switched off (no key)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Continue Parse",
+        "tags": [
+          "resumes"
+        ]
+      }
+    },
+    "/api/v1/resumes/{resume_id}/parse": {
+      "get": {
+        "description": "The parse's state. When `reviewing`, also the suggestions and the resume text\ntheir spans point into.",
+        "operationId": "get_parse_api_v1_resumes__resume_id__parse_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resume_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Resume Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParseStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Retry-After says when to try again"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Storing resumes is switched off (no key)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Parse",
+        "tags": [
+          "resumes"
+        ]
+      }
+    },
+    "/api/v1/resumes/{resume_id}/retry": {
+      "post": {
+        "description": "Try a failed parse again (after a timeout or an interruption). `switch_to_groq`\nchanges the user's saved consent to Groq, and this parse with it.",
+        "operationId": "retry_parse_api_v1_resumes__resume_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resume_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Resume Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParseStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Retry-After says when to try again"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Storing resumes is switched off (no key)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Retry Parse",
+        "tags": [
+          "resumes"
         ]
       }
     },

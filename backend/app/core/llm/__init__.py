@@ -56,7 +56,7 @@ def build_providers(settings: Settings, http: httpx.AsyncClient) -> list[LLMProv
 def build_llm_client(settings: Settings, http: httpx.AsyncClient) -> LLMClient:
     return LLMClient(
         build_providers(settings, http),
-        PostgresLLMCache(SessionLocal),
+        PostgresLLMCache(SessionLocal, settings.llm_cache_max_age_days),
         max_retries=settings.llm_max_retries,
         repair_attempts=settings.llm_repair_attempts,
     )
