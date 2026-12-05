@@ -429,7 +429,9 @@ async def test_a_queued_parse_whose_job_is_gone_fails_and_can_be_retried(
         assert await resume_store.fail_stale(session, minutes=10, redis=redis) == 0
     finally:
         await redis.delete(f"arq:job:{jid}")
-    # The fake pool put nothing in Redis: the job is gone.
+    # The fake pool put nothing in Redis: the job is gone. The first sighting only
+    # notes it (the parse may be being queued right now); the next run fails it.
+    assert await resume_store.fail_stale(session, minutes=10, redis=redis) == 0
     assert await resume_store.fail_stale(session, minutes=10, redis=redis) == 1
     url = f"/api/v1/resumes/{accepted['resume_id']}"
     status = (await client.get(f"{url}/parse", headers=auth)).json()

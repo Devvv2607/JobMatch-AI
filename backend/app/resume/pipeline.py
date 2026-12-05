@@ -9,6 +9,7 @@ measures exactly what users get. `llm` is None for "rules only".
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date
@@ -165,7 +166,11 @@ def _norm(text: str) -> str:
 
 
 def _in_quote(item: Item) -> bool:
-    return bool(item.quote) and _norm(item.value) in _norm(item.quote or "")
+    """The value appears in the quote as whole words ("Meta" isn't in "Metadata")."""
+    value = _norm(item.value)
+    if not item.quote or not value:
+        return False
+    return re.search(rf"(?<!\w){re.escape(value)}(?!\w)", _norm(item.quote)) is not None
 
 
 def merge(

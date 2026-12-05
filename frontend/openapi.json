@@ -4349,7 +4349,7 @@
     },
     "/api/v1/resumes/{resume_id}/confirm": {
       "post": {
-        "description": "Save the reviewed fields to the profile. Every low-confidence suggestion must be\nkept, edited or removed explicitly. Field, skills, years and level replace the\nprofile's; preferences and dealbreakers stay. The resume becomes the confirmed one\n(the previous one, its file and spans, are deleted).",
+        "description": "Save the reviewed fields to the profile. Every low-confidence suggestion must be\nkept, edited or removed explicitly. Field, skills and years replace the profile's;\nthe level is added to the chosen seniority levels; other preferences and\ndealbreakers stay. The resume becomes the confirmed one\n(the previous one, its file and spans, are deleted).",
         "operationId": "confirm_parse_api_v1_resumes__resume_id__confirm_post",
         "parameters": [
           {

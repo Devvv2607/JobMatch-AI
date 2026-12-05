@@ -25,6 +25,7 @@ from app.eval.synthetic_resumes import (
 )
 from app.resume import llm as resume_llm
 from app.resume import pipeline
+from app.resume.schemas import Item
 
 
 @cache
@@ -283,3 +284,14 @@ async def test_rules_eval_zero_bars() -> None:
     assert bars["english_refused_as_not_english"] == 0
     assert bars["english_refused_any_reason"] == 0
     assert bars["provenance_failures"] == 0
+
+
+def test_a_value_must_be_whole_words_of_its_quote() -> None:
+    def item(value: str, quote: str) -> Item:
+        return Item(
+            id="l1", field="employer", value=value, quote=quote, source="llm", confidence="high"
+        )
+
+    assert pipeline._in_quote(item("Corvane Systems", "Data Engineer, Corvane Systems"))
+    assert not pipeline._in_quote(item("Meta", "Metadata pipelines in Python"))
+    assert not pipeline._in_quote(item("Google", "Experience"))

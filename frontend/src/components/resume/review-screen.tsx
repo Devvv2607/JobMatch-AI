@@ -236,7 +236,7 @@ export function ReviewScreen({
         <p id="save-note" className="text-sm text-muted" aria-live="polite">
           {undecided > 0
             ? `${undecided} ${undecided === 1 ? "field" : "fields"} still to check.`
-            : "Every field is checked. Your skills, years, level and field replace your profile’s; preferences and dealbreakers stay."}
+            : "Every field is checked. Your skills, years and field replace your profile’s, and the level is added to the levels you picked; dealbreakers stay."}
         </p>
       </div>
     </form>

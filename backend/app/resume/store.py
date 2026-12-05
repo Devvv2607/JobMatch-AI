@@ -38,6 +38,8 @@ from app.resume.schemas import Item, ParseResult
 logger = logging.getLogger(__name__)
 
 ARQ_QUEUE = "arq:queue"
+# How long a queued parse seen without a job is remembered (two 5-minute cron runs).
+ORPHAN_MEMORY_SECONDS = 15 * 60
 
 
 def job_id(user_id: uuid.UUID, parse_id: uuid.UUID) -> str:
@@ -336,7 +338,8 @@ async def fail_stale(
 ) -> int:
     """A parse still `extracting` `minutes` after it started was interrupted (a worker
     restart), and a `queued` parse with no job in Redis lost it (the queue was down or
-    flushed): both fail with `worker_restart`, and the user can try again."""
+    flushed, seen so on two runs): both fail with `worker_restart`, and the user can
+    try again."""
     now = now or datetime.now(UTC)
     rows = list(
         (
@@ -353,11 +356,13 @@ async def fail_stale(
             await session.scalars(select(ResumeParse).where(ResumeParse.status == "queued"))
         ).all():
             jid = job_id(row.user_id, row.id)
-            if (
-                not await redis.exists(f"arq:job:{jid}")
-                and await redis.zscore(ARQ_QUEUE, jid) is None
-            ):
-                rows.append(row)
+            if await redis.exists(f"arq:job:{jid}") or await redis.zscore(ARQ_QUEUE, jid):
+                continue
+            # Seen without a job twice, a cron run apart: a parse being queued right now
+            # (row committed, job not yet sent) is never failed on the first sighting.
+            if await redis.set(f"{jid}:orphan", b"1", ex=ORPHAN_MEMORY_SECONDS, nx=True):
+                continue
+            rows.append(row)
     for row in rows:
         row.status = "failed"
         row.reason = "worker_restart"

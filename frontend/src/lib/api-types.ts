@@ -382,8 +382,9 @@ export interface paths {
         /**
          * Confirm Parse
          * @description Save the reviewed fields to the profile. Every low-confidence suggestion must be
-         *     kept, edited or removed explicitly. Field, skills, years and level replace the
-         *     profile's; preferences and dealbreakers stay. The resume becomes the confirmed one
+         *     kept, edited or removed explicitly. Field, skills and years replace the profile's;
+         *     the level is added to the chosen seniority levels; other preferences and
+         *     dealbreakers stay. The resume becomes the confirmed one
          *     (the previous one, its file and spans, are deleted).
          */
         post: operations["confirm_parse_api_v1_resumes__resume_id__confirm_post"];

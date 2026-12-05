@@ -157,7 +157,7 @@ services:
       - resumedata:/data/resumes
     command: ["arq", "app.worker.WorkerSettings"]
     # Caps a runaway parse (a hostile PDF) or ingest (owner, 2026-12-04). The 03:00
-    # ingest peaked at 1,039 MiB RSS on 2026-12-04 (worker log, run 82644463).
+    # ingest peaked at 1,039 MiB RSS on 2026-12-04 (run 82644463, docs/bench/ingest-2026-12-04.md).
     mem_limit: 2g
     depends_on:
       migrate:
