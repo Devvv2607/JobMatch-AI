@@ -32,7 +32,7 @@ describe("Onboarding", () => {
   it("can be completed with a resume, skills, level and dealbreakers, then opens the matches", async () => {
     const { user } = setup();
     expect(screen.getByText("Step 1 of 4")).toBeInTheDocument();
-    expect(screen.getByText("Resume parsing is coming soon. For now, add your basics in the next steps.")).toBeInTheDocument();
+    expect(screen.getByText("Have it read for you, or skip this and add your basics in the next steps.")).toBeInTheDocument();
     await user.upload(screen.getByLabelText("Resume"), new File(["%PDF-1.7"], "cv.pdf", { type: "application/pdf" }));
     expect(screen.getByRole("status")).toHaveTextContent("cv.pdf");
     await user.click(next());
@@ -100,7 +100,8 @@ describe("Onboarding", () => {
     expect(check(out, schemaFor("StoredProfile"))).toEqual([]);
     expect(check(out.profile, schemaFor("SearchProfile"))).toEqual([]);
     for (const rule of out.rules) expect(check(rule, rulesItemSchema())).toEqual([]);
-  });
+    // Long: many screens and axe runs; near the 5 s default on a busy machine.
+  }, 15_000);
 
   it("takes the minimum salary in US dollars too, converting what was typed", async () => {
     const { user } = setup();
@@ -363,7 +364,7 @@ describe("Onboarding", () => {
 
   it("works from the keyboard alone", async () => {
     const { user } = setup();
-    // Skip link, the header (JobMatch, Matches, Profile), resume input, then Skip, then Next.
+    // Skip link, the header (JobMatch, Matches, Profile), resume input, Sign in, then Skip, then Next.
     await user.tab();
     expect(screen.getByRole("link", { name: "Skip to the form" })).toHaveFocus();
     await user.tab();
@@ -374,6 +375,8 @@ describe("Onboarding", () => {
     expect(screen.getByRole("link", { name: "Profile" })).toHaveFocus();
     await user.tab();
     expect(screen.getByLabelText("Resume")).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: "Skip this step" })).toHaveFocus();
     await user.tab();

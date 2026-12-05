@@ -8,14 +8,14 @@ import { ErrorSummary, focusField } from "@/components/form/controls";
 import {
   DealbreakerFields,
   LevelFields,
-  ResumeField,
   SkillsFields,
   WhereFields,
   fieldId,
   summaryItems,
-  type ResumeFile,
 } from "@/components/profile/fields";
 import { SaveFailed } from "@/components/profile/save-failed";
+import { ResumeStart } from "@/components/resume/resume-section";
+import type { ResumeFile } from "@/components/profile/fields";
 import { SiteHeader } from "@/components/site-header";
 import {
   SECTION_FIELDS,
@@ -32,7 +32,7 @@ import { saveProfile, useStoredProfile, type ProfileState, type SaveResult } fro
 type Step = { title: string; intro: string; sections: Section[] };
 
 export const STEPS: Step[] = [
-  { title: "Start with your resume", intro: "Resume parsing is coming soon. For now, add your basics in the next steps.", sections: [] },
+  { title: "Start with your resume", intro: "Have it read for you, or skip this and add your basics in the next steps.", sections: [] },
   { title: "Your skills", intro: "We match these against the skills each posting asks for.", sections: ["skills"] },
   {
     title: "Level and experience",
@@ -212,7 +212,7 @@ export function OnboardingFlow({ state }: { state: ProfileState }) {
         {saveFailed && !saveFailed.ok && <SaveFailed error={saveFailed.error} className="mt-6" />}
 
         <form noValidate onSubmit={next} className="mt-8">
-          {step === 0 && <ResumeField file={resume} onChange={setResume} />}
+          {step === 0 && <ResumeStart file={resume} onChange={setResume} />}
           {step === 1 && <SkillsFields draft={draft} update={update} errors={errors} />}
           {step === 2 && <LevelFields draft={draft} update={update} errors={errors} />}
           {step === 3 && (
