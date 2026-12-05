@@ -250,6 +250,8 @@ export interface paths {
         /**
          * Put Settings Doc
          * @description Replace the settings. A parse already running keeps the provider it started with.
+         *     Choosing `local` while no local model answers is refused (409 `local_unavailable`),
+         *     unless it was already the saved choice.
          */
         put: operations["put_settings_doc_api_v1_me_settings_put"];
         post?: never;
@@ -324,6 +326,26 @@ export interface paths {
          *     waiting for review; the confirmed resume stays until the new one is confirmed.
          */
         post: operations["upload_resume_api_v1_resumes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/resumes/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Options
+         * @description What this setup offers: whether "this server only" can be chosen right now.
+         */
+        get: operations["get_options_api_v1_resumes_options_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1216,6 +1238,16 @@ export interface components {
              * @default false
              */
             strict: boolean;
+        };
+        /**
+         * ParseOptions
+         * @description What this setup offers. `local_available`: a local model answers, so "Read it
+         *     on this server only" can be chosen; otherwise the UI shows "Not available on this
+         *     setup yet".
+         */
+        ParseOptions: {
+            /** Local Available */
+            local_available: boolean;
         };
         /**
          * ParseResult
@@ -2434,6 +2466,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
                 headers: {
@@ -2740,6 +2781,62 @@ export interface operations {
             };
             /** @description `resume_rejected`, details[0].reason */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Retry-After says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Storing resumes is switched off (no key) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_options_api_v1_resumes_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParseOptions"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

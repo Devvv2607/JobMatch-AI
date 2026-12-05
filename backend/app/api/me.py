@@ -8,6 +8,7 @@ from app.core.errors import ErrorEnvelope
 from app.core.redis import redis
 from app.privacy.deletion import Deleted, delete_user_data
 from app.profile.schemas import DeletionReport
+from app.resume.local import require_local
 from app.resume.user_settings import UserSettingsDoc, load_settings, save_settings
 
 router = APIRouter(prefix="/me", tags=["me"], dependencies=[Depends(rate_limit_user)])
@@ -25,11 +26,20 @@ async def get_settings_doc(user: CurrentUser, session: DbSession) -> UserSetting
     return await load_settings(session, user.id)
 
 
-@router.put("/settings", responses={**_ERRORS, 422: {"model": ErrorEnvelope}})
+@router.put(
+    "/settings",
+    responses={**_ERRORS, 409: {"model": ErrorEnvelope}, 422: {"model": ErrorEnvelope}},
+)
 async def put_settings_doc(
     body: UserSettingsDoc, user: CurrentUser, session: DbSession
 ) -> UserSettingsDoc:
-    """Replace the settings. A parse already running keeps the provider it started with."""
+    """Replace the settings. A parse already running keeps the provider it started with.
+    Choosing `local` while no local model answers is refused (409 `local_unavailable`),
+    unless it was already the saved choice."""
+    if body.parse_provider == "local":
+        saved = await load_settings(session, user.id)
+        if saved.parse_provider != "local":
+            await require_local()
     await save_settings(session, user.id, body)
     await session.commit()
     return body

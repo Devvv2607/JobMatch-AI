@@ -1432,6 +1432,20 @@
         "title": "MinSalaryNative",
         "type": "object"
       },
+      "ParseOptions": {
+        "description": "What this setup offers. `local_available`: a local model answers, so \"Read it\non this server only\" can be chosen; otherwise the UI shows \"Not available on this\nsetup yet\".",
+        "properties": {
+          "local_available": {
+            "title": "Local Available",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "local_available"
+        ],
+        "title": "ParseOptions",
+        "type": "object"
+      },
       "ParseResult": {
         "additionalProperties": false,
         "description": "What a parse produced, waiting for review. Stored encrypted.",
@@ -3761,7 +3775,7 @@
         ]
       },
       "put": {
-        "description": "Replace the settings. A parse already running keeps the provider it started with.",
+        "description": "Replace the settings. A parse already running keeps the provider it started with.\nChoosing `local` while no local model answers is refused (409 `local_unavailable`),\nunless it was already the saved choice.",
         "operationId": "put_settings_doc_api_v1_me_settings_put",
         "requestBody": {
           "content": {
@@ -3793,6 +3807,16 @@
               }
             },
             "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -4222,6 +4246,73 @@
           }
         ],
         "summary": "Upload Resume",
+        "tags": [
+          "resumes"
+        ]
+      }
+    },
+    "/api/v1/resumes/options": {
+      "get": {
+        "description": "What this setup offers: whether \"this server only\" can be chosen right now.",
+        "operationId": "get_options_api_v1_resumes_options_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParseOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Retry-After says when to try again"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Storing resumes is switched off (no key)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Options",
         "tags": [
           "resumes"
         ]

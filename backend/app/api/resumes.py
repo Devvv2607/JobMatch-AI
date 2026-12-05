@@ -27,6 +27,7 @@ from app.profile.schemas import StoredProfile
 from app.resume import files, jobs
 from app.resume import store as resume_store
 from app.resume.errors import ResumeRejected, message
+from app.resume.local import local_available, require_local
 from app.resume.review import ReviewError, apply_confirmation
 from app.resume.schemas import (
     ConfirmRequest,
@@ -191,6 +192,8 @@ async def continue_parse(
     resume, parse = await _latest(session, user.id, resume_id)
     if parse.status != "needs_choice":
         raise NotReadyError("This parse isn't waiting for a choice.")
+    if body.choice == "local":
+        await require_local()
     parse.status, parse.reason = "queued", None
     await session.commit()
     await jobs.enqueue(session, await _queue(), user.id, parse, body.choice)
@@ -263,6 +266,14 @@ async def confirm_parse(
     return stored
 
 
+class ParseOptions(BaseModel):
+    """What this setup offers. `local_available`: a local model answers, so "Read it
+    on this server only" can be chosen; otherwise the UI shows "Not available on this
+    setup yet"."""
+
+    local_available: bool
+
+
 class ResumeSummary(BaseModel):
     """The confirmed resume and any upload still being parsed or reviewed."""
 
@@ -272,6 +283,12 @@ class ResumeSummary(BaseModel):
     has_original: bool = False
     pending_id: uuid.UUID | None = None
     pending_status: str | None = None
+
+
+@router.get("/options", responses=_ERRORS)
+async def get_options(user: CurrentUser) -> ParseOptions:
+    """What this setup offers: whether "this server only" can be chosen right now."""
+    return ParseOptions(local_available=await local_available(get_settings()))
 
 
 @router.get("", responses=_ERRORS)

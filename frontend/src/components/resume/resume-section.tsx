@@ -9,6 +9,7 @@ import { ConsentChoice } from "@/components/resume/consent-choice";
 import { useAuthOptional } from "@/lib/auth";
 import {
   deleteOriginal,
+  getOptions,
   getSettings,
   getSummary,
   putSettings,
@@ -60,14 +61,16 @@ export function ResumeSection() {
   const signedIn = auth?.state.status === "signed-in";
   const [summary, setSummary] = useState<ResumeSummary | null>(null);
   const [settings, setSettings] = useState<ResumeSettings | null>(null);
+  const [localAvailable, setLocalAvailable] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!signedIn) return;
     let live = true;
-    void Promise.all([getSummary(), getSettings()]).then(([s, t]) => {
+    void Promise.all([getSummary(), getSettings(), getOptions()]).then(([s, t, o]) => {
       if (!live) return;
+      setLocalAvailable(o.ok ? o.data.local_available : false);
       if (s.ok) setSummary(s.data);
       if (t.ok) setSettings(t.data);
       if (!s.ok || !t.ok) setError("We couldn’t load your resume settings. Reload the page to try again.");
@@ -153,6 +156,7 @@ export function ResumeSection() {
           <ConsentChoice
             legend="How your resume is read"
             value={settings.parse_provider ?? null}
+            localAvailable={localAvailable}
             onChange={(provider) =>
               void save(
                 { ...settings, parse_provider: provider },

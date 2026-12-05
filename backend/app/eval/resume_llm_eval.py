@@ -38,7 +38,8 @@ from app.resume import files, pipeline
 from app.resume import llm as resume_llm
 from app.resume.errors import ResumeRejected
 
-OUT = EVAL_DIR / "private" / "resume-groq" / f"heldout-{HELD_OUT_SEED}.jsonl"
+# Fictional resumes: kept with the generated files (gitignored), not in eval/private.
+OUT = EVAL_DIR / "synthetic_resumes" / "groq" / f"heldout-{HELD_OUT_SEED}.jsonl"
 GROQ_TIMEOUT = 60.0
 # Seconds between documents: one resume is ~4k tokens, and Groq's free tier allows a few
 # thousand tokens a minute per model, so pacing avoids per-minute refusals.
