@@ -52,7 +52,7 @@ def utc_now() -> datetime:
 
 def decide(output: str, now: datetime) -> tuple[str, float]:
     """(what happened, seconds to wait); ("done", 0) ends the loop."""
-    if "\n0 pairs left" in "\n" + output:
+    if "\n0 pairs left" in "\n" + output or "\n0 documents left" in "\n" + output:
         return "done", 0.0
     if "STOPPED: gemini daily" in output:
         return "gemini daily cap", (next_reset(now) - now).total_seconds() + 60
@@ -129,15 +129,25 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.eval.until_done")
     parser.add_argument("--log", required=True)
     parser.add_argument("--max-hours", type=float, default=72.0)
+    parser.add_argument(
+        "--module",
+        default="app.eval.cli judge",
+        help='each round runs: "app.eval.cli judge" or "app.eval.resume_llm_eval run"',
+    )
+    parser.add_argument(
+        "--out-file",
+        type=Path,
+        help="the output file to check (default: the judge's, from --set and --out)",
+    )
     parser.add_argument("judge_args", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     judge_args = [a for a in args.judge_args if a != "--"]
     log_path = Path(args.log)
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    out = out_file(judge_args)
+    out = args.out_file or out_file(judge_args)
     deadline = utc_now() + timedelta(hours=args.max_hours)  # wall clock, as for waits
     crashes = 0
-    command = [sys.executable, "-m", "app.eval.cli", "judge", *judge_args]
+    command = [sys.executable, "-m", *args.module.split(), *judge_args]
     log(log_path, f"start: {' '.join(command)}")
     while utc_now() < deadline:
         if out is not None and not last_line_ok(out):
@@ -157,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
         ended = utc_now()
         what, wait = decide(output, ended)
         if what == "done":
-            idle(log_path, "done: 0 pairs left")
+            idle(log_path, "done: nothing left")
         crashes = crashes + 1 if what in ("unexpected end", "consecutive failures") else 0
         if crashes >= MAX_CRASHES:
             idle(

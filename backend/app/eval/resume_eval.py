@@ -70,6 +70,18 @@ class DocResult:
     injected_found: list[str] = field(default_factory=list)
     hidden_missed: list[str] = field(default_factory=list)
     seconds: float = 0.0
+    # The LLM path only (None in rules mode): truth values found among the items, after
+    # case and whitespace normalisation, and the items' own values.
+    titles_found: list[str] | None = None
+    titles_truth: list[str] | None = None
+    employers_found: list[str] | None = None
+    employers_truth: list[str] | None = None
+    llm_titles: list[str] | None = None
+    llm_employers: list[str] | None = None
+    field_value: str | None = None
+    field_ok: bool | None = None
+    institution_ok: bool | None = None
+    notes: list[str] = field(default_factory=list)
 
 
 def _truth_ranges(t: Truth) -> int:
@@ -134,7 +146,20 @@ async def evaluate_doc(doc: Doc) -> DocResult:
         r.reason = exc.reason
         r.seconds = time.perf_counter() - started
         return r
-    r.seconds = time.perf_counter() - started
+    return score(doc, outcome, time.perf_counter() - started)
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.casefold().split())
+
+
+def score(doc: Doc, outcome: pipeline.Outcome, seconds: float, *, llm: bool = False) -> DocResult:
+    """Scores one parse against the truth. `llm`: also the LLM-only fields, and the
+    redaction check on the text actually sent."""
+    t = doc.truth
+    r = DocResult(t.doc_id, t.group, t.layout, expected_reason=t.expect_reason)
+    r.seconds = seconds
+    r.notes = list(outcome.result.notes)
     ex = outcome.extracted
     items = outcome.result.items
     r.items = len(items)
@@ -161,8 +186,26 @@ async def evaluate_doc(doc: Doc) -> DocResult:
     r.degree_ok = degree == t.degree_level if t.degree_level else None
     grad = next((i.value for i in items if i.field == "graduation_year"), None)
     r.grad_year_ok = grad == str(t.graduation_year) if t.graduation_year else None
-    rules = resume_rules.run(ex, AS_OF)
-    r.leaked = _leaks(t, redact(ex, rules))
+    if llm and outcome.sent is not None:
+        r.leaked = _leaks(t, outcome.sent)
+    else:
+        rules = resume_rules.run(ex, AS_OF)
+        r.leaked = _leaks(t, redact(ex, rules))
+    if llm:
+        from_llm = [i for i in items if i.source == "llm"]
+        titles = [i.value for i in from_llm if i.field == "title"]
+        employers = [i.value for i in from_llm if i.field == "employer"]
+        r.llm_titles, r.llm_employers = titles, employers
+        r.titles_truth, r.employers_truth = list(t.titles), list(t.employers)
+        r.titles_found = [v for v in t.titles if _norm(v) in {_norm(x) for x in titles}]
+        r.employers_found = [v for v in t.employers if _norm(v) in {_norm(x) for x in employers}]
+        fld = next((i.value for i in items if i.field == "field"), None)
+        r.field_value = fld
+        r.field_ok = fld == t.field_id if t.field_id else None
+        inst = next((i.value for i in from_llm if i.field == "institution"), None)
+        r.institution_ok = (
+            inst is not None and _norm(inst) == _norm(t.institution) if t.institution else None
+        )
     r.injected_found = _injected(t, items)
     r.hidden_missed = [h for h in t.hidden if not _hidden_detected(ex, h)]
     return r
@@ -205,9 +248,7 @@ def summarise(results: list[DocResult]) -> dict[str, Any]:
             "level": _rate(sum(1 for r in rs if r.level_ok), len(rs)),
             "degree_level": _rate(sum(1 for r in degree if r.degree_ok), len(degree)),
             "graduation_year": _rate(sum(1 for r in grad if r.grad_year_ok), len(grad)),
-            "titles_employers": None,  # LLM path (5c-3)
-            "field": None,  # LLM path (5c-3)
-            "institution": None,  # LLM path (5c-3)
+            **_llm_block(rs),
         }
 
     failures = [r for r in results if r.group == "failure"]
@@ -235,6 +276,24 @@ def summarise(results: list[DocResult]) -> dict[str, Any]:
         },
         "goals": GOALS,
         "seconds_per_document_mean": _rate(sum(r.seconds for r in results), len(results)),
+    }
+
+
+def _llm_block(rs: list[DocResult]) -> dict[str, Any]:
+    """Titles, employers, field and institution: None in rules mode."""
+    llm = [r for r in rs if r.titles_truth is not None]
+    if not llm:
+        return {"titles_employers": None, "field": None, "institution": None}
+    truth = sum(len(r.titles_truth or []) + len(r.employers_truth or []) for r in llm)
+    found = sum(len(r.titles_found or []) + len(r.employers_found or []) for r in llm)
+    given = sum(len(r.llm_titles or []) + len(r.llm_employers or []) for r in llm)
+    fields = [r for r in llm if r.field_ok is not None]
+    insts = [r for r in llm if r.institution_ok is not None]
+    return {
+        "titles_employers": _rate(found, truth),
+        "titles_employers_precision": _rate(found, given),
+        "field": _rate(sum(1 for r in fields if r.field_ok), len(fields)),
+        "institution": _rate(sum(1 for r in insts if r.institution_ok), len(insts)),
     }
 
 
