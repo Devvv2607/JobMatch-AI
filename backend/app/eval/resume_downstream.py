@@ -12,7 +12,7 @@ profile: the profile alone, the retrievers reading its skills), with the product
 interactive rerank (10@128). The pilot (2026-12-05) found query mode's top 10 barely
 depends on the profile, so profile mode is where parsing errors can show.
 
-    python -m app.eval.resume_downstream search --parser rules|groq [--profiles p01,..]
+    python -m app.eval.resume_downstream search --parser rules|groq|groq-nofield [--profiles ..]
     python -m app.eval.resume_downstream pending   # unjudged pairs in parsed top 10s
     python -m app.eval.resume_downstream report --out FILE
 
@@ -48,6 +48,10 @@ OUT_DIR = EVAL_DIR / "synthetic_resumes" / "downstream"
 K = 10
 VARIANT = "rerank_10_128"  # production's interactive setting (ADR 0003)
 MODES = ("query", "profile")
+# Owner, 2026-12-05: the Groq-parsed profile with `field` removed, to separate the field
+# effect from the rest (single level, skills).
+ABLATION = "groq-nofield"
+PARSERS = ("rules", "groq", ABLATION)
 
 
 def runs_file(parser: str) -> Path:
@@ -127,6 +131,8 @@ async def cmd_search(parser: str, only: list[str]) -> int:
                 print(f"{pid}: no {parser} parse yet, skipped", flush=True)
                 continue
             parsed = parsed_profile(true, items)
+            if parser == ABLATION:
+                parsed = parsed.model_copy(update={"field": None})
             if not _preferences_kept(true.profile, parsed):
                 raise RuntimeError(f"{pid}: the parsed profile lost the true preferences")
             for mode in MODES:
@@ -173,7 +179,7 @@ def rows(parser: str) -> list[dict[str, Any]]:
     return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
 
 
-def pending(parsers: tuple[str, ...] = ("rules", "groq")) -> dict[str, Any]:
+def pending(parsers: tuple[str, ...] = PARSERS) -> dict[str, Any]:
     """Pairs in any top 10 (true or parsed) that have no Gemini label yet."""
     graded = grades()
     missing: set[str] = set()
@@ -185,7 +191,7 @@ def pending(parsers: tuple[str, ...] = ("rules", "groq")) -> dict[str, Any]:
                 for j in row["parsed"][:K] + row["true"][:K]
                 if pair_id(row["profile_id"], j) not in graded
             }
-            per[f"{parser}:{row['profile_id']}"] = len(new)
+            per[f"{parser}:{row['mode']}:{row['profile_id']}"] = len(new)
             missing |= new
     return {"unjudged_pairs": len(missing), "per_profile": per, "ids": sorted(missing)}
 
@@ -244,21 +250,76 @@ def report_mode(parser: str, mode: str) -> dict[str, Any]:
     }
 
 
+def ranking(side: str, mode: str) -> dict[str, list[str]]:
+    """profile id -> ranked job ids, for "true" or a parser's parsed profile. The true
+    ranking is taken from the groq rows (any parser's rows carry the same one)."""
+    source = "groq" if side == "true" else side
+    key = "true" if side == "true" else "parsed"
+    return {r["profile_id"]: r[key] for r in rows(source) if r["mode"] == mode}
+
+
+def compare(a: str, b: str, mode: str) -> dict[str, Any]:
+    """NDCG@10 of a minus b, paired by profile (condensed lists), with top-10 overlap."""
+    graded = grades()
+    ra, rb = ranking(a, mode), ranking(b, mode)
+    xs, ys, overlaps = [], [], []
+    for pid in sorted(set(ra) & set(rb)):
+        g = {j: graded[pair_id(pid, j)] for j in ra[pid] + rb[pid] if pair_id(pid, j) in graded}
+        x = ndcg_at_k([j for j in ra[pid] if j in g], g, K)
+        y = ndcg_at_k([j for j in rb[pid] if j in g], g, K)
+        overlaps.append(len(set(ra[pid][:K]) & set(rb[pid][:K])) / K)
+        if x is not None and y is not None:
+            xs.append(x)
+            ys.append(y)
+    diff = paired_bootstrap(xs, ys) if xs else None
+    return {
+        "a": a,
+        "b": b,
+        "mode": mode,
+        "profiles": len(xs),
+        "ndcg10_a_mean": sum(xs) / len(xs) if xs else None,
+        "ndcg10_b_mean": sum(ys) / len(ys) if ys else None,
+        "ndcg10_a_minus_b": diff.as_dict() if diff else None,
+        "top10_overlap_mean": sum(overlaps) / len(overlaps) if overlaps else None,
+    }
+
+
+COMPARISONS = (
+    ("groq", "true"),
+    (ABLATION, "true"),
+    ("groq", ABLATION),
+    ("rules", "true"),
+)
+
+
+def full_report() -> dict[str, Any]:
+    return {
+        "judge": "gemini-3.5-flash-lite, eval_judge rubric, input v3 (LLM-judged)",
+        "label_set": SET,
+        "variant": VARIANT,
+        "main_mode": "profile",
+        "note": "query mode's top 10 barely depends on the profile: it can't show parsing effects",
+        "comparisons": {
+            mode: {f"{a} - {b}": compare(a, b, mode) for a, b in COMPARISONS} for mode in MODES
+        },
+        "per_parser": {parser: report(parser) for parser in PARSERS},
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m app.eval.resume_downstream")
     sub = ap.add_subparsers(dest="command", required=True)
     s = sub.add_parser("search")
-    s.add_argument("--parser", choices=("rules", "groq"), required=True)
+    s.add_argument("--parser", choices=PARSERS, required=True)
     s.add_argument("--profiles", default="")
     sub.add_parser("pending")
     r = sub.add_parser("report")
-    r.add_argument("--parser", choices=("rules", "groq"), required=True)
     r.add_argument("--out", type=Path)
     args = ap.parse_args(argv)
     if args.command == "search":
         only = [p for p in args.profiles.split(",") if p]
         return asyncio.run(cmd_search(args.parser, only))
-    result = pending() if args.command == "pending" else report(args.parser)
+    result = pending() if args.command == "pending" else full_report()
     text = json.dumps({k: v for k, v in result.items() if k != "ids"}, indent=2) + "\n"
     print(text)
     if args.command == "report" and args.out:
