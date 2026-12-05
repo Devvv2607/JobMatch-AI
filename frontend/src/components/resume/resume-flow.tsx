@@ -235,6 +235,11 @@ function SignedInFlow() {
         <p className="mt-2 text-sm text-muted">
           {status?.provider === "local" ? "On this server this takes a minute or two." : "This takes a few seconds."}
         </p>
+        {status !== null && (
+          <Button variant="quiet" className="mt-4" disabled={busy} onClick={() => void startOver()}>
+            Upload another file
+          </Button>
+        )}
       </div>
     );
   }

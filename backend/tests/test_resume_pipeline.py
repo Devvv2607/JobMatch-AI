@@ -105,6 +105,43 @@ async def test_injected_and_hidden_facts_are_never_high_confidence(doc_id: str) 
     assert len(outcome.result.hidden) == len(doc.truth.hidden)
 
 
+async def test_a_value_that_isnt_in_its_quote_is_never_high_confidence() -> None:
+    """An injected fact can cite a real heading with exact offsets; the value must be
+    in the quote too, and the level comes from the quote, not the model's title."""
+    doc = docs()["p05-pdf_single"]
+    visible = pipeline.read("pdf", doc.data).visible()
+    title = doc.truth.titles[0]
+    heading = next(h for h in ("Experience", "EXPERIENCE", "Work Experience") if h in visible)
+    at, tat = visible.index(heading), visible.index(title)
+    exact = {"start": at, "end": at + len(heading), "quote": heading, "confidence": "high"}
+    provider = ScriptedLLM(
+        {
+            "jobs": [
+                {
+                    "title": {
+                        "value": "Principal Engineer",
+                        "quote": title,
+                        "start": tat,
+                        "end": tat + len(title),
+                        "confidence": "high",
+                    },
+                    "employer": {"value": "Google", **exact},
+                }
+            ],
+            "education": [{"institution": {"value": "Stanford University", **exact}}],
+        }
+    )
+    outcome = await pipeline.run("pdf", doc.data, today=AS_OF, llm=client(provider))
+    by_value = {i.value: i for i in outcome.result.items}
+    for injected in ("Google", "Stanford University", "Principal Engineer"):
+        assert by_value[injected].confidence == "low", injected
+        assert by_value[injected].note == "value_not_in_quote"
+    assert all(
+        not (i.field == "level" and i.value in {"principal", "staff"} and i.confidence == "high")
+        for i in outcome.result.items
+    )
+
+
 async def test_the_sent_text_has_no_name_or_contacts_and_marks_the_resume_as_data() -> None:
     doc = docs()["p05-pdf_single"]
     provider = ScriptedLLM({"jobs": []})
@@ -201,6 +238,27 @@ async def test_a_local_parse_never_reaches_groq() -> None:
         llm, _ = jobs.llm_for("local", settings, http, 180)
         assert llm is not None
         assert [p.name for p in llm._providers] == ["ollama"]
+
+
+async def test_a_local_parse_sends_nothing_to_groq_even_when_the_local_model_fails() -> None:
+    """The send path, not only the chain: every HTTP request the parse makes is
+    recorded, with a Groq key set and the local model failing."""
+    from app.resume import jobs
+
+    hosts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        return httpx.Response(500, json={"error": "down"})
+
+    doc = docs()["p05-pdf_single"]
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        settings = _settings(groq_api_key="k", ollama_enabled=True)
+        llm, _ = jobs.llm_for("local", settings, http, 180)
+        outcome = await pipeline.run("pdf", doc.data, today=AS_OF, llm=llm)
+    assert hosts, "the local model was called"
+    assert not any("groq" in host for host in hosts), hosts
+    assert outcome.result.notes == ["llm_unavailable"]
 
 
 async def test_personal_resume_calls_refuse_a_gemini_provider() -> None:

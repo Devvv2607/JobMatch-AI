@@ -83,11 +83,14 @@ async def expire_resume_parses(ctx: dict[Any, Any]) -> int:
 
 
 async def fail_stale_parses(ctx: dict[Any, Any]) -> int:
-    """Fails parses stuck in `extracting` (a worker restart) after RESUME_PARSE_STALE_MINUTES."""
+    """Fails parses stuck in `extracting` (a worker restart) after
+    RESUME_PARSE_STALE_MINUTES, and `queued` parses whose job is gone from Redis."""
     from app.resume.store import fail_stale
 
     async with SessionLocal() as session:
-        return await fail_stale(session, minutes=get_settings().resume_parse_stale_minutes)
+        return await fail_stale(
+            session, minutes=get_settings().resume_parse_stale_minutes, redis=ctx.get("redis")
+        )
 
 
 async def delete_inactive_accounts(ctx: dict[Any, Any]) -> int:

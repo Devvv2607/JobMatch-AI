@@ -341,6 +341,40 @@ async def test_choosing_local_after_needs_choice_applies_to_that_parse_only(
     ] == "groq"
 
 
+async def test_local_after_needs_choice_reads_with_the_local_model_without_asking_again(
+    client: httpx.AsyncClient, pool: FakePool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With a local model running, "Read it on this server only" must not stop at the
+    name question again: nothing leaves the server, so there is nothing to hide."""
+    from app.core.llm.types import Completion
+    from app.resume import llm as resume_llm
+    from app.resume import rules as resume_rules
+
+    class Local:
+        name, model = "ollama", "local-model"
+        calls = 0
+
+        async def complete(self, *_: Any, **__: Any) -> Completion:
+            Local.calls += 1
+            return Completion(text='{"jobs": []}', prompt_tokens=1, completion_tokens=1)
+
+    auth, uid = await user(client)
+    await choose(client, auth)
+    monkeypatch.setattr(resume_rules, "candidate_name", lambda *_: None)
+
+    def factory(consent: str, settings: Any, *_: Any) -> tuple[Any, str]:
+        provider: Any = Local() if consent == "local" else object()
+        return resume_llm.build_client([provider], settings), ""
+
+    status = await parsed(client, auth, uid, llm_factory=factory)
+    assert status["status"] == "needs_choice"
+    state = await jobs.parse_resume(
+        {}, str(uid), status["parse_id"], "local", llm_factory=factory, today=TODAY
+    )
+    assert state == "reviewing"
+    assert Local.calls == 1
+
+
 async def test_a_parse_deleted_while_running_ends_quietly(
     client: httpx.AsyncClient, pool: FakePool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -378,6 +412,77 @@ async def test_a_stale_parse_is_failed_as_interrupted(
         await client.get(f"/api/v1/resumes/{accepted['resume_id']}/parse", headers=auth)
     ).json()
     assert (status["status"], status["reason"]) == ("failed", "worker_restart")
+
+
+async def test_a_queued_parse_whose_job_is_gone_fails_and_can_be_retried(
+    client: httpx.AsyncClient, pool: FakePool, session: AsyncSession
+) -> None:
+    from app.core.redis import redis
+
+    auth, uid = await user(client)
+    await choose(client, auth)
+    accepted = (await upload(client, auth)).json()
+    jid = resume_store.job_id(uid, uuid.UUID(accepted["parse_id"]))
+    # A job still in Redis: the parse is only waiting.
+    await redis.set(f"arq:job:{jid}", b"x", ex=60)
+    try:
+        assert await resume_store.fail_stale(session, minutes=10, redis=redis) == 0
+    finally:
+        await redis.delete(f"arq:job:{jid}")
+    # The fake pool put nothing in Redis: the job is gone.
+    assert await resume_store.fail_stale(session, minutes=10, redis=redis) == 1
+    url = f"/api/v1/resumes/{accepted['resume_id']}"
+    status = (await client.get(f"{url}/parse", headers=auth)).json()
+    assert (status["status"], status["reason"]) == ("failed", "worker_restart")
+    retried = await client.post(f"{url}/retry", json={}, headers=auth)
+    assert retried.status_code == 200 and retried.json()["status"] == "queued"
+
+
+async def test_an_upload_the_queue_refuses_fails_at_once_and_can_be_retried(
+    client: httpx.AsyncClient, pool: FakePool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def down() -> FakePool:
+        raise ConnectionError("redis down")
+
+    auth, _ = await user(client)
+    await choose(client, auth)
+    monkeypatch.setattr(resumes_api, "queue", down)
+    response = await upload(client, auth)
+    assert response.status_code == 202 and response.json()["status"] == "failed"
+    url = f"/api/v1/resumes/{response.json()['resume_id']}"
+    status = (await client.get(f"{url}/parse", headers=auth)).json()
+    assert (status["status"], status["reason"]) == ("failed", "worker_restart")
+    monkeypatch.setattr(resumes_api, "queue", lambda: _pool(pool))
+    retried = await client.post(f"{url}/retry", json={}, headers=auth)
+    assert retried.status_code == 200 and retried.json()["status"] == "queued"
+    assert len(pool.jobs) == 1
+
+
+async def _pool(pool: FakePool) -> FakePool:
+    return pool
+
+
+async def test_a_second_upload_at_the_same_moment_is_a_conflict(
+    client: httpx.AsyncClient, pool: FakePool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    auth, _ = await user(client)
+    await choose(client, auth)
+    real_commit = AsyncSession.commit
+
+    async def racing_commit(self: AsyncSession) -> None:
+        # The other request's pending resume wins the unique index first.
+        if any(isinstance(obj, ResumeParse) for obj in self.new):
+            raise IntegrityError("insert", {}, Exception("uq_resumes_user_pending"))
+        await real_commit(self)
+
+    monkeypatch.setattr(AsyncSession, "commit", racing_commit)
+    response = await upload(client, auth)
+    monkeypatch.setattr(AsyncSession, "commit", real_commit)
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "conflict"
+    assert list(Path(get_settings().resume_storage_dir).iterdir()) == []
 
 
 # ------------------------------------------------------------------ review, confirm
@@ -425,7 +530,10 @@ async def test_confirm_writes_the_profile_and_keeps_preferences(
         "/api/v1/profile",
         json={
             "version": 2,
-            "profile": {"skills": ["Excel"], "preferences": {"countries": ["IN"]}},
+            "profile": {
+                "skills": ["Excel"],
+                "preferences": {"countries": ["IN"], "seniority": ["lead"]},
+            },
             "rules": [{"kind": "work_eligibility", "country": "IN"}],
             "updated_at": "2026-12-01T00:00:00Z",
         },
@@ -445,6 +553,11 @@ async def test_confirm_writes_the_profile_and_keeps_preferences(
     assert skills[0]["value"] not in profile["profile"]["skills"]
     assert "Tableau" in profile["profile"]["skills"] and "Excel" not in profile["profile"]["skills"]
     assert profile["profile"]["preferences"]["countries"] == ["IN"]
+    # A confirmed level is added to the levels the user picked; it never replaces them.
+    seniority = profile["profile"]["preferences"]["seniority"]
+    assert seniority[0] == "lead"
+    levels = [i["value"] for i in body["items"] if i["field"] == "level"]
+    assert all(level in seniority for level in levels)
     assert [r["kind"] for r in profile["rules"]] == ["work_eligibility"]
     summary = (await client.get("/api/v1/resumes", headers=auth)).json()
     assert summary["confirmed_id"] == status["resume_id"] and summary["has_original"]
@@ -561,3 +674,4 @@ async def test_the_llm_call_is_traced_masked(client: httpx.AsyncClient, pool: Fa
     assert trace["user"] == tracing.user_hash(uid)
     assert trace["input"].startswith("[personal: ") and trace["output"] == "[personal: 12 chars]"
     assert trace["metadata"]["provider"] == "groq"
+    assert trace["metadata"]["parse_id"] == status["parse_id"]

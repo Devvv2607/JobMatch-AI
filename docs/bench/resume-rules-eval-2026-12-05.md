@@ -44,3 +44,4 @@ Skills precision by layout, over all 59 parsed documents (the attack and years d
   - false positives are real mentions outside the profile's list: "Machine learning" from a job title, "Statistics" from a degree name, "Testing";
   - every false negative is "Go", which the rules don't match as a skill on its own (too ambiguous as a word).
 - No human checked any of this; the answers are known because the generator wrote them.
+- **"Hidden detected 4 of 4" covers the generator's own tricks only.** Known limits of the detector: white text over a white box drawn on top of a dark one counts as visible (painting order isn't tracked), and a colour in an indexed or pattern colour space is treated as visible. Text outside the CropBox, and spot-colour (Separation/DeviceN) text at zero tint, are caught (tests in `tests/test_resume_parsing.py`).

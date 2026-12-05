@@ -5,6 +5,7 @@ from the bytes), read with a hard cap, with the user's file name in `X-Filename`
 (percent-encoded). There is no multipart parser in the path.
 """
 
+import logging
 import uuid
 from datetime import datetime
 from typing import Annotated
@@ -34,6 +35,8 @@ from app.resume.schemas import (
     UploadAccepted,
 )
 from app.resume.user_settings import load_settings, save_settings
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/resumes", tags=["resumes"], dependencies=[Depends(rate_limit_user)])
 
@@ -76,12 +79,26 @@ async def _read_body(request: Request) -> bytes:
     return b"".join(chunks)
 
 
+async def _queue() -> object | None:
+    """The arq pool, or None if Redis can't be reached (jobs.enqueue then fails the
+    parse so the user can try again)."""
+    try:
+        return await queue()
+    except Exception:
+        logger.exception("resume queue unavailable")
+        return None
+
+
 @router.post(
     "",
     status_code=status.HTTP_202_ACCEPTED,
     responses={
         **_ERRORS,
-        409: {"model": ErrorEnvelope, "description": "`consent_required`: choose a parse option"},
+        409: {
+            "model": ErrorEnvelope,
+            "description": "`consent_required`: choose a parse option; `conflict`: another upload"
+            " is being saved",
+        },
         422: {"model": ErrorEnvelope, "description": "`resume_rejected`, details[0].reason"},
     },
     openapi_extra={
@@ -120,8 +137,8 @@ async def upload_resume(
         filename=filename,
         provider=settings.parse_provider,
     )
-    await jobs.enqueue(await queue(), user.id, parse.id)
-    return UploadAccepted(resume_id=resume.id, parse_id=parse.id, status="queued")
+    await jobs.enqueue(session, await _queue(), user.id, parse)
+    return UploadAccepted(resume_id=resume.id, parse_id=parse.id, status=parse.status)
 
 
 async def _latest(
@@ -176,7 +193,7 @@ async def continue_parse(
         raise NotReadyError("This parse isn't waiting for a choice.")
     parse.status, parse.reason = "queued", None
     await session.commit()
-    await jobs.enqueue(await queue(), user.id, parse.id, body.choice)
+    await jobs.enqueue(session, await _queue(), user.id, parse, body.choice)
     return _status(resume, parse)
 
 
@@ -206,7 +223,7 @@ async def retry_parse(
         parse.provider = "groq"
     parse.status, parse.reason, parse.step = "queued", None, None
     await session.commit()
-    await jobs.enqueue(await queue(), user.id, parse.id)
+    await jobs.enqueue(session, await _queue(), user.id, parse)
     return _status(resume, parse)
 
 

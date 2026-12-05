@@ -22,10 +22,12 @@ from pydantic import ValidationError
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.crypto import DecryptionError, aad_for, keyring
+from app.core.errors import ConflictError
 from app.core.scoping import scoped
 from app.models import Resume, ResumeParse, ResumeSpan
 from app.models.resume import OPEN_PARSE_STATUSES
@@ -137,6 +139,11 @@ async def create_upload(
         await session.flush()
         session.add(parse)
         await session.commit()
+    except IntegrityError as exc:
+        # Another upload of this user's committed first (one pending resume per user).
+        await session.rollback()
+        storage.delete_file(key)
+        raise ConflictError("Another upload is already in progress. Try again.") from exc
     except Exception:
         await session.rollback()
         storage.delete_file(key)
@@ -320,18 +327,37 @@ async def user_file_keys(session: AsyncSession, user_id: uuid.UUID) -> list[str]
     return [k for k in keys if k]
 
 
-async def fail_stale(session: AsyncSession, *, minutes: int, now: datetime | None = None) -> int:
+async def fail_stale(
+    session: AsyncSession,
+    *,
+    minutes: int,
+    redis: Redis | None = None,
+    now: datetime | None = None,
+) -> int:
     """A parse still `extracting` `minutes` after it started was interrupted (a worker
-    restart): it fails with `worker_restart`, and the user can try again."""
+    restart), and a `queued` parse with no job in Redis lost it (the queue was down or
+    flushed): both fail with `worker_restart`, and the user can try again."""
     now = now or datetime.now(UTC)
-    rows = (
-        await session.scalars(
-            select(ResumeParse).where(
-                ResumeParse.status == "extracting",
-                ResumeParse.started_at < now - timedelta(minutes=minutes),
+    rows = list(
+        (
+            await session.scalars(
+                select(ResumeParse).where(
+                    ResumeParse.status == "extracting",
+                    ResumeParse.started_at < now - timedelta(minutes=minutes),
+                )
             )
-        )
-    ).all()
+        ).all()
+    )
+    if redis is not None:
+        for row in (
+            await session.scalars(select(ResumeParse).where(ResumeParse.status == "queued"))
+        ).all():
+            jid = job_id(row.user_id, row.id)
+            if (
+                not await redis.exists(f"arq:job:{jid}")
+                and await redis.zscore(ARQ_QUEUE, jid) is None
+            ):
+                rows.append(row)
     for row in rows:
         row.status = "failed"
         row.reason = "worker_restart"

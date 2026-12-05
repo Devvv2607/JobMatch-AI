@@ -10,6 +10,7 @@ from dataclasses import asdict
 from datetime import date
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -326,3 +327,67 @@ def test_render_layouts_produce_files() -> None:
     jobs = jobs or [Job("Data Engineer", "Corvane Systems", (2024, 1), None)]
     assert render("pdf_dense", truth, jobs, extra).startswith(b"%PDF-")
     assert render("docx_tables", truth, jobs, extra).startswith(b"PK\x03\x04")
+
+
+def test_a_short_name_is_hidden_wherever_it_appears() -> None:
+    """ "Li Na": both parts have 2 letters; the full name and its parts are still found
+    outside the header (a page-2 header, a reference line)."""
+    from app.resume.rules import name_occurrences
+    from app.resume.schemas import Span
+
+    text = "Li Na\nData Analyst\n...\nLi  Na | Resume, page 2\nReferences: ask Na Li or LI NA.\n"
+    found = name_occurrences(text, Span(start=0, end=5))
+    hidden = "".join(
+        " " if any(f.start <= i < f.end for f in found) else c for i, c in enumerate(text)
+    )
+    assert "Li" not in hidden and "Na" not in hidden and "LI" not in hidden
+    assert "Data Analyst" in hidden and "Resume" in hidden and "References" in hidden
+
+
+def _pdf(draw: Any) -> bytes:
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
+    buffer = io.BytesIO()
+    c = canvas.Canvas(buffer, pagesize=A4)
+    c.setFont("Helvetica", 11)
+    lines = [
+        "Asha Verma",
+        "Experience",
+        "Data Engineer, Corvane Systems, Jan 2022 - Present",
+        "Built pipelines in Python and SQL for the reporting team and the analysts.",
+        "Skills",
+        "Python, SQL, Airflow, dbt, and the usual tools of the trade for this work.",
+    ]
+    for i, line in enumerate(lines):
+        c.drawString(72, 760 - 16 * i, line)
+    draw(c)
+    c.showPage()
+    c.save()
+    return buffer.getvalue()
+
+
+def test_text_outside_the_crop_box_is_hidden() -> None:
+    def draw(c: Any) -> None:
+        c.setCropBox((0, 300, 595, 842))
+        c.drawString(72, 100, "Kubernetes Terraform")
+
+    extracted = extract("pdf", _pdf(draw))
+    assert "Kubernetes" not in extracted.visible()
+    assert any(h.kind == "off_page" for h in extracted.hidden)
+    assert "Python" in extracted.visible()
+
+
+def test_spot_colour_text_is_read_by_its_tint() -> None:
+    from reportlab.lib.colors import CMYKColorSep
+
+    def draw(c: Any) -> None:
+        c.setFillColor(CMYKColorSep(0, 0.6, 1, 0, spotName="Brand", density=1))
+        c.drawString(72, 600, "Visible spot heading Leadership")
+        c.setFillColor(CMYKColorSep(0, 0.6, 1, 0, spotName="Brand", density=0))
+        c.drawString(72, 580, "Invisible stuffing Kubernetes")
+
+    extracted = extract("pdf", _pdf(draw))
+    visible = extracted.visible()
+    assert "Leadership" in visible
+    assert "Kubernetes" not in visible

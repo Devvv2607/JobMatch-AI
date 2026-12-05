@@ -225,6 +225,23 @@ describe("Resume flow", () => {
     expect(await screen.findByRole("heading", { name: "Check what we found" })).toBeInTheDocument();
   });
 
+  it("a parse stuck waiting can be dropped for another upload", async () => {
+    parses = [parse("queued")];
+    settings = { parse_provider: "groq", delete_original_after_parse: false };
+    let discarded = false;
+    fakeApi.on("DELETE /api/v1/resumes/pending", () => {
+      discarded = true;
+      parses = [];
+      return new Response(null, { status: 204 });
+    });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<ResumeFlow />);
+    await screen.findByText("Waiting to start…");
+    await user.click(screen.getByRole("button", { name: "Upload another file" }));
+    expect(discarded).toBe(true);
+    expect(await screen.findByLabelText("Your resume")).toBeInTheDocument();
+  });
+
   it("signed out, asks to sign in", () => {
     auth.state = { status: "signed-out" };
     render(<ResumeFlow />);

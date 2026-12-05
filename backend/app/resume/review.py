@@ -118,8 +118,9 @@ def _profile(
         profile.years_experience = round(min(total, 60.0), 1)
 
     level = next((i.value for i in kept if i.field == "level"), None)
-    if level is not None:
-        profile.preferences.seniority = [level]  # type: ignore[list-item]
+    if level is not None and level not in profile.preferences.seniority:
+        # Added to the levels the user picked, never replacing them (preferences stay).
+        profile.preferences.seniority = [*profile.preferences.seniority, level]  # type: ignore[list-item]
 
     field = next((i.value for i in kept if i.field == "field"), None)
     if field is not None:

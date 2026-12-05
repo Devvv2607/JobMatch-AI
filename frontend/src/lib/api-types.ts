@@ -2728,7 +2728,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `consent_required`: choose a parse option */
+            /** @description `consent_required`: choose a parse option; `conflict`: another upload is being saved */
             409: {
                 headers: {
                     [name: string]: unknown;

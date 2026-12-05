@@ -150,10 +150,18 @@ def candidate_name(extracted: Extracted, text: str) -> Span | None:
 
 
 def name_occurrences(text: str, name: Span) -> list[Found]:
-    """Every place the name, or a part of it (3+ letters), appears as a whole word."""
-    parts = {p.strip(".") for p in text[name.start : name.end].split()}
-    parts = {p for p in parts if len(p) >= 3}
+    """Every place the full name, or a part of it, appears as a whole word. Parts of 3+
+    letters are searched alone; 2-letter parts too when the name has no longer part
+    ("Li Na"), since otherwise only the full name would be."""
+    words = [p.strip(".") for p in text[name.start : name.end].split()]
+    words = [w for w in words if w]
+    longest = max((len(w) for w in words), default=0)
+    parts = {w for w in words if len(w) >= 3 or (longest < 3 and len(w) >= 2)}
     found = [Found("name", name.start, name.end)]
+    if words:
+        full = r"\s+".join(re.escape(w) for w in words)
+        for m in re.finditer(rf"(?<![\w]){full}(?![\w])", text, re.I):
+            found.append(Found("name", m.start(), m.end()))
     for part in parts:
         for m in re.finditer(rf"(?<![\w]){re.escape(part)}(?![\w])", text, re.I):
             found.append(Found("name", m.start(), m.end()))

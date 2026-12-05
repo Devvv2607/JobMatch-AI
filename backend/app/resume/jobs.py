@@ -60,9 +60,33 @@ def llm_for(
 
 
 async def enqueue(
-    pool: Any, user_id: uuid.UUID, parse_id: uuid.UUID, choice: str | None = None
+    session: AsyncSession,
+    pool: Any,
+    user_id: uuid.UUID,
+    parse: ResumeParse,
+    choice: str | None = None,
 ) -> None:
-    await pool.enqueue_job(
+    """Queues the parse (its row already committed as `queued`). If Redis refuses, the
+    parse fails as `worker_restart` at once, so the user can try again instead of
+    waiting on a job that doesn't exist. `None` from arq means a job with this id is
+    already queued or running: that one does the work."""
+    parse_id = parse.id
+    try:
+        if pool is None:
+            raise ConnectionError("no queue")
+        job = await _enqueue(pool, user_id, parse_id, choice)
+    except Exception:
+        logger.exception("resume parse not queued", extra={"parse_id": str(parse_id)})
+        parse.status, parse.reason, parse.step = "failed", "worker_restart", None
+        parse.finished_at = datetime.now(UTC)
+        await session.commit()
+        return
+    if job is None:
+        logger.info("resume parse already queued", extra={"parse_id": str(parse_id)})
+
+
+async def _enqueue(pool: Any, user_id: uuid.UUID, parse_id: uuid.UUID, choice: str | None) -> Any:
+    return await pool.enqueue_job(
         JOB_NAME,
         str(user_id),
         str(parse_id),
@@ -116,11 +140,18 @@ async def parse_resume(
         parse.status, parse.step, parse.reason = "extracting", "text", None
         parse.started_at, parse.finished_at = datetime.now(UTC), None
         await session.commit()
-        data = storage.read_file(uid, resume.file_key)
+        key = resume.file_key
         kind: FileKind = resume.file_kind  # type: ignore[assignment]
 
-    limit = timeout_for(consent, settings)
     started = time.monotonic()
+    try:
+        data = storage.read_file(uid, key)
+    except Exception:
+        # Missing, or written under a key that's gone: retrying won't help.
+        logger.exception("resume file unreadable", extra={"parse_id": parse_id})
+        return await _finish(uid, pid, "failed", reason="corrupt", started=started)
+
+    limit = timeout_for(consent, settings)
 
     async def on_step(step: str) -> None:
         async with SessionLocal() as s:
@@ -146,6 +177,9 @@ async def parse_resume(
                     llm=client,
                     llm_unavailable_note=note or "llm_unavailable",
                     name_choice=choice,
+                    # Only Groq takes the text off this server.
+                    ask_about_name=consent == "groq",
+                    isolate=True,
                     on_step=on_step,
                 ),
                 timeout=limit,
@@ -160,19 +194,25 @@ async def parse_resume(
             logger.exception("resume parse failed", extra={"parse_id": parse_id})
             return await _finish(uid, pid, "failed", reason="internal", started=started)
 
-    if outcome.sent is not None:
+    status = "needs_choice" if outcome.needs_choice else "reviewing"
+    final = await _finish(
+        uid, pid, status, reason=outcome.needs_choice, started=started, outcome=outcome
+    )
+    if outcome.sent is not None and final != "gone":
+        # After the row is saved: a parse deleted meanwhile leaves no trace behind.
         await tracing.record(
             name="resume_extract",
             data_class="personal",
             user_id=uid,
             input=outcome.sent,
             output=outcome.received or "",
-            metadata={"provider": outcome.llm_provider, "model": outcome.llm_model},
+            metadata={
+                "parse_id": parse_id,
+                "provider": outcome.llm_provider,
+                "model": outcome.llm_model,
+            },
         )
-    status = "needs_choice" if outcome.needs_choice else "reviewing"
-    return await _finish(
-        uid, pid, status, reason=outcome.needs_choice, started=started, outcome=outcome
-    )
+    return final
 
 
 class _Gone(Exception):

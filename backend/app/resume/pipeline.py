@@ -19,6 +19,7 @@ from app.ingest.seniority import seniority_from_title
 from app.ingest.skills import canonical_skill
 from app.resume import llm as resume_llm
 from app.resume import rules as resume_rules
+from app.resume import sandbox
 from app.resume.errors import ResumeRejected
 from app.resume.extract import Extracted, check_readable, extract
 from app.resume.files import FileKind
@@ -68,15 +69,23 @@ async def run(
     llm: LLMClient | None,
     llm_unavailable_note: str = "llm_unavailable",
     name_choice: str | None = None,
+    ask_about_name: bool = True,
+    isolate: bool = False,
     on_step: StepCallback = _noop,
 ) -> Outcome:
     """`llm`: the client the consent allows (None: rules only, with
     `llm_unavailable_note` saying why). `name_choice`: the user's answer after
-    `needs_choice` ("continue": send anyway; anything else was resolved by the caller)."""
+    `needs_choice` ("continue": send anyway; anything else was resolved by the caller).
+    `ask_about_name`: stop at `needs_choice` when no name was found; only when the text
+    would leave the server (Groq). `isolate`: extract in a capped child process (the
+    job always does; tests and the eval read in-process)."""
     await on_step("text")
     # CPU-bound: off the event loop, so the job's timeout and the worker's health
     # check keep running.
-    extracted = await asyncio.to_thread(read, kind, data)
+    if isolate:
+        extracted = await sandbox.read_isolated(kind, data)
+    else:
+        extracted = await asyncio.to_thread(read, kind, data)
     rules = await asyncio.to_thread(resume_rules.run, extracted, today)
     items = list(rules.items)
     notes: list[str] = []
@@ -84,7 +93,7 @@ async def run(
 
     if llm is None:
         notes.append(llm_unavailable_note)
-    elif rules.name is None and name_choice != "continue":
+    elif rules.name is None and ask_about_name and name_choice != "continue":
         outcome.needs_choice = "name_not_found"
     else:
         await on_step("details")
@@ -143,7 +152,20 @@ def _llm_item(
         confidence="high",
         group=group,
     )
-    return check(item, visible, mask)
+    checked = check(item, visible, mask)
+    if checked is not None and checked.confidence == "high" and not _in_quote(checked):
+        # The quote is in the resume, but the value isn't what it says: the model's
+        # value is only a suggestion (an injected fact can cite any real heading).
+        checked = checked.model_copy(update={"confidence": "low", "note": "value_not_in_quote"})
+    return checked
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.casefold().split())
+
+
+def _in_quote(item: Item) -> bool:
+    return bool(item.quote) and _norm(item.value) in _norm(item.quote or "")
 
 
 def merge(
@@ -212,7 +234,8 @@ def merge(
         title_level = None
         if titles:
             first = titles[0]
-            lvl, agrees = resume_rules.level_for(first.value, rules.years)
+            # From the checked quote, never the model's value.
+            lvl, agrees = resume_rules.level_for(first.quote or "", rules.years)
             if lvl is not None and first.span is not None:
                 title_level = (lvl, agrees, first)
         if parsed.level is not None:

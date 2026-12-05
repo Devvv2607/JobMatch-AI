@@ -24,6 +24,7 @@ import io
 import logging
 import re
 import zipfile
+import zlib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -198,6 +199,24 @@ def _rgb(color: Any) -> tuple[float, float, float]:
     return (0.0, 0.0, 0.0)
 
 
+def _is_white(state: Any) -> bool:
+    """Whether a character's fill colour is white (paper). Read through its colour
+    space: a spot colour (Separation, DeviceN) is a tint, where 0 is no ink; an
+    indexed or pattern colour is unknown, and unknown is never white, so real text
+    in an unusual colour isn't hidden from the reader by mistake."""
+    color: Any = getattr(state, "ncolor", None)
+    space = str(getattr(getattr(state, "ncs", None), "name", "") or "")
+    if space in ("Separation", "DeviceN"):
+        try:
+            tints = [float(v) for v in (color if isinstance(color, (list, tuple)) else [color])]
+        except (TypeError, ValueError):
+            return False
+        return bool(tints) and max(tints) <= 1 - WHITE_LUMINANCE
+    if space in ("Indexed", "Pattern"):
+        return False
+    return luminance(_rgb(color)) >= WHITE_LUMINANCE
+
+
 @dataclass
 class _Char:
     text: str
@@ -242,8 +261,25 @@ def _walk(item: LTItem) -> Iterator[LTItem]:
             yield from _walk(child)
 
 
-def _page_chars(layout: LTPage) -> list[_Char]:
+def _crop_box(page: PDFPage) -> tuple[float, float, float, float] | None:
+    """The CropBox (what a reader shows) in layout coordinates, which start at the
+    MediaBox's corner. None for a rotated page or a box we can't read: the whole
+    MediaBox is used then."""
+    try:
+        if int(page.rotate or 0) % 360 != 0:
+            return None
+        mx0, my0 = float(page.mediabox[0]), float(page.mediabox[1])
+        cx0, cy0, cx1, cy1 = (float(v) for v in page.cropbox)
+    except (TypeError, ValueError, IndexError, AttributeError):
+        return None
+    return (min(cx0, cx1) - mx0, min(cy0, cy1) - my0, max(cx0, cx1) - mx0, max(cy0, cy1) - my0)
+
+
+def _page_chars(
+    layout: LTPage, box: tuple[float, float, float, float] | None = None
+) -> list[_Char]:
     width, height = layout.width, layout.height
+    bx0, by0, bx1, by1 = box or (0.0, 0.0, width, height)
     dark_fills: list[tuple[float, float, float, float]] = []
     raw: list[LTChar] = []
     for item in _walk(layout):
@@ -263,15 +299,14 @@ def _page_chars(layout: LTPage) -> list[_Char]:
         size = float(ch.size)
         kind: str | None = None
         render = getattr(ch, "render_mode", 0)
-        if ch.x1 <= 0 or ch.x0 >= width or ch.y1 <= 0 or ch.y0 >= height:
+        if ch.x1 <= bx0 or ch.x0 >= bx1 or ch.y1 <= by0 or ch.y0 >= by1:
             kind = "off_page"
         elif render in (3, 7):
             kind = "invisible"
         elif size < TINY_PDF_POINTS:
             kind = "tiny"
         else:
-            color = getattr(ch.graphicstate, "ncolor", None)
-            if luminance(_rgb(color)) >= WHITE_LUMINANCE:
+            if _is_white(ch.graphicstate):
                 cx, cy = (ch.x0 + ch.x1) / 2, (ch.y0 + ch.y1) / 2
                 on_dark = any(x0 <= cx <= x1 and y0 <= cy <= y1 for x0, y0, x1, y1 in dark_fills)
                 if not on_dark:
@@ -408,8 +443,10 @@ def _emit_line(out: _Builder, words: list[_Word], page: int) -> None:
     out.newline()
 
 
-def _read_pdf_page(out: _Builder, layout: LTPage, page: int) -> int:
-    chars = _page_chars(layout)
+def _read_pdf_page(
+    out: _Builder, layout: LTPage, page: int, box: tuple[float, float, float, float] | None = None
+) -> int:
+    chars = _page_chars(layout, box)
     lines = [_words(band) for band in _bands(chars)]
     lines = [line for line in lines if line]
     x = _gutter(lines, float(layout.width))
@@ -470,7 +507,7 @@ def extract_pdf(data: bytes) -> Extracted:
         layout = device.get_result()
         if number > 1:
             out.newline()
-        page_chars.append(_read_pdf_page(out, layout, number))
+        page_chars.append(_read_pdf_page(out, layout, number, _crop_box(page)))
         _check_length(out)
     return out.build("pdf", len(pages), page_chars)
 
@@ -662,7 +699,7 @@ def extract_docx(data: bytes) -> Extracted:
         header_roots = [_xml(archive, name) for name in headers]
     except ResumeRejected:
         raise
-    except (zipfile.BadZipFile, OSError, ValueError, RuntimeError) as exc:
+    except (zipfile.BadZipFile, zlib.error, OSError, ValueError, RuntimeError) as exc:
         raise ResumeRejected("corrupt") from exc
     if document is None:
         raise ResumeRejected("wrong_type")
