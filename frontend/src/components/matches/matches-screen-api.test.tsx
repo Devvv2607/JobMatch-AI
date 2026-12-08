@@ -45,6 +45,9 @@ describe("MatchesScreen against the API", () => {
     render(<MatchesScreen source={source} scenario="default" />);
     expect(screen.getByRole("heading", { name: /Tell us what you’re looking for/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Set up your profile" })).toHaveAttribute("href", "/onboarding");
+    // Signed in, the profile goes to the account, not this device.
+    expect(screen.getByText(/it’s saved to your account\./)).toBeInTheDocument();
+    expect(screen.queryByText(/this device/)).toBeNull();
     expect(calls).toHaveLength(0);
   });
 
