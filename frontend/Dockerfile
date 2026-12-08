@@ -9,7 +9,11 @@ FROM node:22-alpine AS build
 WORKDIR /app
 # Inlined into the client bundle at build time.
 ARG NEXT_PUBLIC_API_URL=http://localhost:8000
+# "api": /matches shows real postings from the API. Without it ("fixtures", e.g. `npm run
+# dev` and the tests) /matches shows the 5a test data.
+ARG NEXT_PUBLIC_DATA_SOURCE=api
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
+    NEXT_PUBLIC_DATA_SOURCE=$NEXT_PUBLIC_DATA_SOURCE \
     NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .

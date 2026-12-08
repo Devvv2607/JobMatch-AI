@@ -264,6 +264,12 @@ function subscribe(listener: () => void) {
 const NONE: ReadonlySet<string> = new Set();
 const readFailed = () => (currentMode().kind === "account" ? failedJobs : NONE);
 
+function subscribeMode(listener: () => void): () => void {
+  return onModeChange(() => listener());
+}
+
+const inAccount = () => currentMode().kind === "account";
+
 export function useJobFeedback(jobId: string) {
   const all = useSyncExternalStore(subscribe, read, () => EMPTY);
   const current = all[jobId] ?? null;
@@ -289,5 +295,8 @@ export function useJobFeedback(jobId: string) {
 
   const clear = useCallback(() => setMark(jobId, null), [jobId]);
 
-  return { current, save, dismiss, clear, failed };
+  /** Where marks are kept: the account when signed in (since 5c-1), else this browser. */
+  const stored = useSyncExternalStore(subscribeMode, inAccount, () => false) ? "account" : "browser";
+
+  return { current, save, dismiss, clear, failed, stored } as const;
 }

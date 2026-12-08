@@ -1,9 +1,11 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import { setMode } from "@/lib/account/mode";
 import { buildFixtures } from "@/lib/data/fixtures";
 import { FEEDBACK_KEY } from "@/lib/feedback";
+import { fakeApi, json } from "@/test/api";
 import { expectNoAxeViolations } from "@/test/axe";
 
 import { MatchCard } from "./match-card";
@@ -80,6 +82,25 @@ describe("MatchCard", () => {
     const row = stored()[kestrel!.job.id];
     expect(row).toMatchObject({ job_id: kestrel!.job.id, action: "saved", reason: null, note: null });
     expect(typeof row.created_at).toBe("string");
+  });
+
+  it("says where a reason is kept: this device signed out, the account signed in", async () => {
+    const user = userEvent.setup();
+    const first = renderCard(3);
+    await user.click(screen.getByRole("button", { name: /^Not for me/ }));
+    expect(screen.getByText(/Kept on this device only\./)).toBeInTheDocument();
+    first.unmount();
+
+    fakeApi.on("GET /api/v1/feedback", () => json([]));
+    act(() => setMode({ kind: "account", userId: "u1", accessToken: "t" }));
+    try {
+      renderCard(3);
+      await user.click(screen.getByRole("button", { name: /^Not for me/ }));
+      expect(screen.getByText(/Saved to your account\./)).toBeInTheDocument();
+      expect(screen.queryByText(/this device only/)).toBeNull();
+    } finally {
+      act(() => setMode({ kind: "browser" }));
+    }
   });
 
   it("hides a job with a reason, and undo brings it back", async () => {
