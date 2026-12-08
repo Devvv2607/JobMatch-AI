@@ -286,6 +286,7 @@ export function MatchCard({ result, extras = {}, sentence }: Props) {
             feedback.dismiss(reason, note);
           }}
           sourceUrl={job.source_url}
+          stored={feedback.stored}
           sourceName={sourceName(job.source)}
         />
         {feedback.failed && (

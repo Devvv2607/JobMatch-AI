@@ -21,9 +21,20 @@ type Props = {
   onDismiss: (reason: DismissReason, note: string | null) => void;
   sourceUrl: string;
   sourceName: string;
+  /** Where the marks are kept: the account (signed in) or this browser. */
+  stored: "account" | "browser";
 };
 
-export function FeedbackControls({ jobTitle, saved, onSave, onUnsave, onDismiss, sourceUrl, sourceName }: Props) {
+export function FeedbackControls({
+  jobTitle,
+  saved,
+  onSave,
+  onUnsave,
+  onDismiss,
+  sourceUrl,
+  sourceName,
+  stored,
+}: Props) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<DismissReason | null>(null);
   const [note, setNote] = useState("");
@@ -96,7 +107,9 @@ export function FeedbackControls({ jobTitle, saved, onSave, onUnsave, onDismiss,
             className="rounded-md border border-rule bg-surface p-4"
           >
             <legend className="px-1 text-sm font-medium">Why isn’t this one for you?</legend>
-            <p className="mb-3 px-1 text-sm text-muted">It helps tomorrow’s list. Kept on this device only.</p>
+            <p className="mb-3 px-1 text-sm text-muted">
+              It helps tomorrow’s list. {stored === "account" ? "Saved to your account." : "Kept on this device only."}
+            </p>
             <div className="grid gap-1 sm:grid-cols-2">
               {DISMISS_REASONS.map((value) => (
                 <label

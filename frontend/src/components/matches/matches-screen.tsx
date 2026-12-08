@@ -226,8 +226,9 @@ function NoProfile() {
   return (
     <EmptyState title="Tell us what you’re looking for">
       <p>
-        Matches come from your skills, level, location and dealbreakers. It takes about two minutes, and it stays on
-        this device.
+        {/* Shown only signed in (API mode sends signed-out users to /login): the profile goes to the account. */}
+        Matches come from your skills, level, location and dealbreakers. It takes about two minutes, and it’s saved to
+        your account.
       </p>
       <Link
         href="/onboarding"
