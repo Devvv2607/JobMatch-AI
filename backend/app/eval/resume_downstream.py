@@ -249,6 +249,14 @@ async def cmd_build_pairs() -> int:
     return 0
 
 
+def of_profile(graded: dict[str, int], pid: str) -> dict[str, int]:
+    """Every judged job for the profile (Phase 4's pool, its fill and this check's fill):
+    the ideal ranking NDCG divides by, as Phase 4 scores it, so a list's score doesn't
+    depend on which other list it is compared with."""
+    prefix = f"{pid}:"
+    return {k[len(prefix) :]: v for k, v in graded.items() if k.startswith(prefix)}
+
+
 def rows(parser: str) -> list[dict[str, Any]]:
     path = runs_file(parser)
     return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
@@ -282,11 +290,7 @@ def report_mode(parser: str, mode: str) -> dict[str, Any]:
     per = []
     for row in data:
         pid = row["profile_id"]
-        g = {
-            j: graded[pair_id(pid, j)]
-            for j in row["true"] + row["parsed"]
-            if pair_id(pid, j) in graded
-        }
+        g = of_profile(graded, pid)
         # Condensed lists (Phase 4 convention): unjudged jobs are dropped before scoring.
         t = ndcg_at_k([j for j in row["true"] if j in g], g, K)
         p = ndcg_at_k([j for j in row["parsed"] if j in g], g, K)
@@ -339,7 +343,7 @@ def compare(a: str, b: str, mode: str) -> dict[str, Any]:
     ra, rb = ranking(a, mode), ranking(b, mode)
     xs, ys, overlaps = [], [], []
     for pid in sorted(set(ra) & set(rb)):
-        g = {j: graded[pair_id(pid, j)] for j in ra[pid] + rb[pid] if pair_id(pid, j) in graded}
+        g = of_profile(graded, pid)
         x = ndcg_at_k([j for j in ra[pid] if j in g], g, K)
         y = ndcg_at_k([j for j in rb[pid] if j in g], g, K)
         overlaps.append(len(set(ra[pid][:K]) & set(rb[pid][:K])) / K)

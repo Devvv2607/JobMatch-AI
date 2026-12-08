@@ -325,7 +325,7 @@ From the Phase 4 PR (#6) description, as written there:
   10 in the pilot). Groq's parse set a field on 3 profiles that have none; with that field
   removed, the same profiles overlapped 9–10 of 10. Measured with
   `python -m app.eval.resume_downstream search` on p01, p05, p08; rankings in the gitignored
-  `eval/synthetic_resumes/downstream/`. 5c-3 report: _link added when it exists_.
+  `eval/synthetic_resumes/downstream/`. 5c-3 report: [`docs/bench/resume-downstream-2026-12-08.md`](../bench/resume-downstream-2026-12-08.md). On all 25 profiles (LLM-judged, Gemini), profile mode, the Groq-parsed profile scores −0.092 NDCG@10 [−0.171, −0.018] against the same profile without its field.
 - **B0 should test `field` as a lever:** how the field's search text enters the profile
   query, and whether setting it helps or hurts profile mode, judged the same way.
 - **Backlog, decide in 5b:** the parsers infer one level from years (intern+junior
