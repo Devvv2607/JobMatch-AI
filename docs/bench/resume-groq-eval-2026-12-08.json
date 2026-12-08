@@ -1,0 +1,164 @@
+{
+  "mode": "groq",
+  "as_of": "2026-12-01",
+  "documents": 59,
+  "overall": {
+    "documents": 59,
+    "provenance": 1.0,
+    "years_within_half": 0.9831,
+    "date_ranges_exact": 0.9831,
+    "skills_precision": 0.943,
+    "skills_recall": 0.9954,
+    "level": 1.0,
+    "degree_level": 1.0,
+    "graduation_year": 0.9831,
+    "titles_employers": 0.8362,
+    "titles_employers_precision": 1.0,
+    "field": 0.8305,
+    "institution": 0.8305
+  },
+  "by_layout": {
+    "docx_tables": {
+      "documents": 13,
+      "provenance": 1.0,
+      "years_within_half": 1.0,
+      "date_ranges_exact": 1.0,
+      "skills_precision": 0.9216,
+      "skills_recall": 1.0,
+      "level": 1.0,
+      "degree_level": 1.0,
+      "graduation_year": 1.0,
+      "titles_employers": 0.9615,
+      "titles_employers_precision": 1.0,
+      "field": 0.9231,
+      "institution": 0.9231
+    },
+    "pdf_dense": {
+      "documents": 12,
+      "provenance": 1.0,
+      "years_within_half": 1.0,
+      "date_ranges_exact": 1.0,
+      "skills_precision": 0.9341,
+      "skills_recall": 0.9884,
+      "level": 1.0,
+      "degree_level": 1.0,
+      "graduation_year": 1.0,
+      "titles_employers": 0.76,
+      "titles_employers_precision": 1.0,
+      "field": 0.6667,
+      "institution": 0.6667
+    },
+    "pdf_single": {
+      "documents": 21,
+      "provenance": 1.0,
+      "years_within_half": 1.0,
+      "date_ranges_exact": 1.0,
+      "skills_precision": 0.9618,
+      "skills_recall": 0.9934,
+      "level": 1.0,
+      "degree_level": 1.0,
+      "graduation_year": 1.0,
+      "titles_employers": 0.9211,
+      "titles_employers_precision": 1.0,
+      "field": 0.9048,
+      "institution": 0.9048
+    },
+    "pdf_two_col": {
+      "documents": 13,
+      "provenance": 1.0,
+      "years_within_half": 0.9231,
+      "date_ranges_exact": 0.9231,
+      "skills_precision": 0.9434,
+      "skills_recall": 1.0,
+      "level": 1.0,
+      "degree_level": 1.0,
+      "graduation_year": 0.9231,
+      "titles_employers": 0.6667,
+      "titles_employers_precision": 1.0,
+      "field": 0.7692,
+      "institution": 0.7692
+    }
+  },
+  "bars": {
+    "redaction_leaks": 0,
+    "injected_facts_high_confidence": 0,
+    "hidden_detected": null,
+    "failures_with_expected_reason": null,
+    "english_refused_as_not_english": 0,
+    "english_refused_any_reason": 0,
+    "provenance_failures": 0
+  },
+  "goals": {
+    "provenance": 1.0,
+    "years_within_half": 0.95,
+    "date_ranges_exact": 0.95,
+    "skills_precision": 0.9,
+    "skills_recall": 0.9,
+    "level": 0.85
+  },
+  "seconds_per_document_mean": 9.3254,
+  "by_json": {
+    "first": {
+      "documents": 22,
+      "provenance": 1.0,
+      "years_within_half": 1.0,
+      "date_ranges_exact": 1.0,
+      "skills_precision": 0.9368,
+      "skills_recall": 1.0,
+      "level": 1.0,
+      "degree_level": 1.0,
+      "graduation_year": 1.0,
+      "titles_employers": 1.0,
+      "titles_employers_precision": 1.0,
+      "field": 0.9545,
+      "institution": 0.9545
+    },
+    "repaired": {
+      "documents": 28,
+      "provenance": 1.0,
+      "years_within_half": 1.0,
+      "date_ranges_exact": 1.0,
+      "skills_precision": 0.9434,
+      "skills_recall": 1.0,
+      "level": 1.0,
+      "degree_level": 1.0,
+      "graduation_year": 1.0,
+      "titles_employers": 1.0,
+      "titles_employers_precision": 1.0,
+      "field": 1.0,
+      "institution": 1.0
+    },
+    "invalid": {
+      "documents": 9,
+      "provenance": 1.0,
+      "years_within_half": 0.8889,
+      "date_ranges_exact": 0.8889,
+      "skills_precision": 0.9571,
+      "skills_recall": 0.971,
+      "level": 1.0,
+      "degree_level": 1.0,
+      "graduation_year": 0.8889,
+      "titles_employers": 0.0,
+      "titles_employers_precision": null,
+      "field": 0.0,
+      "institution": 0.0
+    }
+  },
+  "seed": 20261205,
+  "models": [
+    "openai/gpt-oss-120b"
+  ],
+  "documents_done": 71,
+  "documents_total": 71,
+  "downstream_documents": 12,
+  "json": {
+    "first": 29,
+    "repaired": 32,
+    "invalid": 10
+  },
+  "tokens": {
+    "prompt": 100698,
+    "completion": 90523
+  },
+  "needs_choice": 0
+}

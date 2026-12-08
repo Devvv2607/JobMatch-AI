@@ -215,8 +215,19 @@ def report(path: Path) -> dict[str, Any]:
     json_counts = {
         k: sum(1 for x in llm if x["json"] == k) for k in ("first", "repaired", "invalid")
     }
+    by_json: dict[str, Any] = {}
+    for status in ("first", "repaired", "invalid"):
+        held = [
+            DocResult(**r["result"])
+            for r in rows
+            if r["result"]["group"] != "downstream" and r["llm"]["json"] == status
+        ]
+        by_json[status] = summarise(held)["overall"] if held else None
     return {
+        **summary,
+        # After **summary, whose own "mode" says how the documents were scored.
         "mode": "groq",
+        "by_json": by_json,
         "seed": HELD_OUT_SEED,
         "models": sorted({r["model"] for r in rows}),
         "documents_done": len(rows),
@@ -228,7 +239,6 @@ def report(path: Path) -> dict[str, Any]:
             "completion": sum(x["completion_tokens"] for x in llm),
         },
         "needs_choice": sum(1 for r in rows if r.get("needs_choice")),
-        **summary,
     }
 
 
