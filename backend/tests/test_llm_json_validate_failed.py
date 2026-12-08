@@ -82,3 +82,45 @@ async def test_any_other_400_is_still_an_error() -> None:
         await provider(handler).complete(
             [{"role": "user", "content": "x"}], temperature=0, max_tokens=8, json_mode=True
         )
+
+
+@pytest.mark.parametrize(
+    ("failed", "message"),
+    [
+        ("", "Failed to generate JSON."),  # gpt-oss spent the limit reasoning: nothing written
+        ('{"title": "Data', "max completion tokens reached before generating a valid document"),
+    ],
+)
+async def test_a_cut_off_answer_is_retried_with_more_tokens(failed: str, message: str) -> None:
+    calls: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.content))
+        if len(calls) == 1:
+            error = {
+                "code": "json_validate_failed",
+                "message": message,
+                "failed_generation": failed,
+            }
+            return httpx.Response(400, json={"error": error})
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": '{"title": "Data Engineer"}'}}],
+                "usage": {"prompt_tokens": 5, "completion_tokens": 5},
+            },
+        )
+
+    client = LLMClient([provider(handler)], NoCache(), max_retries=1, repair_attempts=1)
+    parsed, _ = await client.complete_structured(
+        load_prompt("schema_repair", 1),
+        "text",
+        Answer,
+        data_class="personal",
+        use_cache=False,
+        max_tokens=512,
+    )
+    assert parsed.title == "Data Engineer"
+    # Truncated, not invalid: the same request again with twice the room, no repair turn.
+    assert calls[1]["max_tokens"] == 1024
+    assert calls[1]["messages"] == calls[0]["messages"]

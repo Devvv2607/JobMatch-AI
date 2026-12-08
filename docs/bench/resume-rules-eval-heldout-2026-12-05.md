@@ -40,7 +40,7 @@ Tuned numbers: `resume-rules-eval-2026-12-05.json`.
 - **Cause:** the column gutter wasn't detected on this page.
   - The left column (skills, education) is much shorter than the right (four jobs), so lines from the two columns were read interleaved.
   - The left column's "Education" heading then ended the experience section after the first job, and jobs 2–4 were read as education.
-- **This is a real weakness, not noise.** The tuned set had no two-column page with this shape. The gutter rules were tuned there (decision log, 2026-12-04), so the tuned 1.000 overstated two-column reading.
+- **This is a real weakness, not noise.** The tuned set had no two-column page with this shape. The gutter rules were tuned there (`resume-rules-eval-2026-12-05.md`, "What this does not show"), so the tuned 1.000 overstated two-column reading.
 
 ## Why skills are identical
 

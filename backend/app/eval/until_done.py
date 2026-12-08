@@ -136,6 +136,11 @@ def lines(path: Path | None) -> int:
         return sum(1 for _ in f)
 
 
+def progress(log_path: Path, out: Path | None) -> tuple[int, int]:
+    """Sizes of the log and the output file: either growing means the round works."""
+    return log_path.stat().st_size, out.stat().st_size if out and out.exists() else 0
+
+
 def supervise(
     proc: Child,
     log_path: Path,
@@ -143,24 +148,26 @@ def supervise(
     *,
     now: Callable[[], datetime] = utc_now,
     sleep: Callable[[float], None] = time.sleep,
-) -> int:
+) -> int | None:
     """Wait for one round, checking every CHECK seconds (2026-12-08: a resume round ran
     from 12-05 16:22 to 12-07 18:53 with no log line, so a stall and laptop sleep looked
     the same). Logs a heartbeat every HEARTBEAT seconds of wall clock, with the round's
-    age and the output file's new lines. A round whose log hasn't grown for STALL_CHECKS
-    checks in a row is stopped: checks only happen while the VM runs, so that is awake
-    time, and a laptop sleep never counts as a stall. Returns the exit code (-1 if
-    stopped); the next round resumes where the output file ends."""
+    age and the output file's new lines. A round whose log and output file have both
+    stayed the same size for STALL_CHECKS checks in a row is stopped (the output file
+    counts too, so a judge logging at WARNING isn't taken for stuck): checks only happen
+    while the VM runs, so that is awake time, and a laptop sleep never counts as a stall.
+    Returns the exit code, or None if the round was stopped; the next round resumes
+    where the output file ends."""
     started = last_beat = now()
     first = lines(out)
-    size = log_path.stat().st_size
+    size = progress(log_path, out)
     quiet = 0
     while (code := proc.poll()) is None:
         sleep(CHECK)
         if (code := proc.poll()) is not None:
             return code
         t = now()
-        grown = log_path.stat().st_size
+        grown = progress(log_path, out)
         quiet = 0 if grown != size else quiet + 1
         size = grown
         if (t - last_beat).total_seconds() >= HEARTBEAT:
@@ -170,7 +177,7 @@ def supervise(
                 f"{lines(out) - first} new output lines",
             )
             last_beat = t
-            size = log_path.stat().st_size
+            size = progress(log_path, out)
         if quiet >= STALL_CHECKS:
             log(
                 log_path,
@@ -183,7 +190,7 @@ def supervise(
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
-            return -1
+            return None
     return code
 
 
@@ -239,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
         what, wait = decide(output, ended)
         if what == "done":
             idle(log_path, "done: nothing left")
-        if returncode == -1:
+        if returncode is None:
             what, wait = "stalled round", FAILURE_RETRY
         crashes = (
             crashes + 1

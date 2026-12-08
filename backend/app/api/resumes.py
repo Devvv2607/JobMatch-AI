@@ -97,8 +97,9 @@ async def _queue() -> object | None:
         **_ERRORS,
         409: {
             "model": ErrorEnvelope,
-            "description": "`consent_required`: choose a parse option; `conflict`: another upload"
-            " is being saved",
+            "description": "`consent_required`: choose a parse option; `local_unavailable`:"
+            " the saved choice is this server only and no local model runs; `conflict`:"
+            " another upload is being saved",
         },
         422: {"model": ErrorEnvelope, "description": "`resume_rejected`, details[0].reason"},
     },
@@ -126,6 +127,10 @@ async def upload_resume(
     settings = await load_settings(session, user.id)
     if settings.parse_provider is None:
         raise ConsentRequiredError("Choose how your resume is read before uploading it.")
+    if settings.parse_provider == "local":
+        # A choice saved while a local model ran; refused now rather than parsed with
+        # rules only (owner, 2026-12-05). The form asks for another choice.
+        await require_local()
     data = await _read_body(request)
     kind = files.sniff(data)
     filename = unquote(x_filename or "")[:200] or f"resume.{kind}"
@@ -224,6 +229,8 @@ async def retry_parse(
             session, user.id, settings.model_copy(update={"parse_provider": "groq"})
         )
         parse.provider = "groq"
+    elif parse.provider == "local":
+        await require_local()
     parse.status, parse.reason, parse.step = "queued", None, None
     await session.commit()
     await jobs.enqueue(session, await _queue(), user.id, parse)

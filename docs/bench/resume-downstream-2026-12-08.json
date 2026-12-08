@@ -1526,5 +1526,90 @@
         ]
       }
     }
+  },
+  "causes": {
+    "true_profiles_with_a_field": 0,
+    "true_levels_per_profile": {
+      "1": 3,
+      "2": 21,
+      "3": 1
+    },
+    "rules": {
+      "field": {
+        "none": 25
+      },
+      "level_differs": 22,
+      "skill_set_differs": 14,
+      "extra_skills": {
+        "Machine learning": 6,
+        "Testing": 4,
+        "Statistics": 2
+      },
+      "missing_skills": {
+        "Go": 2
+      }
+    },
+    "groq": {
+      "field": {
+        "ml_ai": 6,
+        "data": 5,
+        "backend": 4,
+        "product_analyst": 4,
+        "full_stack": 3,
+        "none": 3
+      },
+      "level_differs": 22,
+      "skill_set_differs": 13,
+      "extra_skills": {
+        "Machine learning": 6,
+        "Testing": 4,
+        "Statistics": 2
+      },
+      "missing_skills": {
+        "Go": 1
+      }
+    }
+  },
+  "true_top10_differs_from_phase4_runs": {
+    "query": [
+      "p01",
+      "p02",
+      "p03",
+      "p04",
+      "p06",
+      "p07",
+      "p10",
+      "p13",
+      "p14",
+      "p15",
+      "p17",
+      "p18",
+      "p19",
+      "p22",
+      "p25"
+    ],
+    "profile": [
+      "p01",
+      "p03",
+      "p04",
+      "p10",
+      "p13",
+      "p17",
+      "p18",
+      "p19",
+      "p22",
+      "p23"
+    ]
+  },
+  "fill": {
+    "set": "resume-5c3",
+    "pairs": 202,
+    "labels": 202,
+    "models": [
+      "gemini-3.5-flash-lite"
+    ],
+    "prompts": [
+      "eval_judge/v1+input3"
+    ]
   }
 }

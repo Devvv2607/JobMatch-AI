@@ -176,6 +176,38 @@ async def test_a_saved_local_choice_can_still_change_other_settings(
         headers=auth,
     )
     assert kept.status_code == 200
+    # ...but an upload with it is refused, not parsed with rules only.
+    refused = await upload(client, auth)
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "local_unavailable"
+
+
+async def test_try_again_on_this_server_is_refused_once_the_local_model_is_gone(
+    client: httpx.AsyncClient,
+    pool: FakePool,
+    monkeypatch: pytest.MonkeyPatch,
+    local_model: dict[str, bool],
+) -> None:
+    from app.resume import local
+
+    auth, uid = await user(client)
+    await choose(client, auth, "local")
+
+    async def hang(*_: Any, **__: Any) -> None:
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(get_settings(), "resume_parse_timeout_local_seconds", 0.2)
+    monkeypatch.setattr(resume_pipeline, "run", hang)
+    status = await parsed(client, auth, uid)
+    local_model["up"] = False
+    local.reset()
+    url = f"/api/v1/resumes/{status['resume_id']}/retry"
+    refused = await client.post(url, json={}, headers=auth)
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "local_unavailable"
+    # Switching to Groq still works.
+    switched = await client.post(url, json={"switch_to_groq": True}, headers=auth)
+    assert switched.status_code == 200 and switched.json()["provider"] == "groq"
 
 
 async def test_settings_start_empty_and_round_trip(client: httpx.AsyncClient) -> None:

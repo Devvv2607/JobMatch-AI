@@ -2770,7 +2770,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `consent_required`: choose a parse option; `conflict`: another upload is being saved */
+            /** @description `consent_required`: choose a parse option; `local_unavailable`: the saved choice is this server only and no local model runs; `conflict`: another upload is being saved */
             409: {
                 headers: {
                     [name: string]: unknown;

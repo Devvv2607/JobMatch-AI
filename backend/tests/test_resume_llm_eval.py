@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from app.core.config import get_settings
 from app.core.llm.types import Completion, Message, ProviderError
 from app.eval import resume_llm_eval as ev
 from app.eval import until_done
@@ -53,7 +54,7 @@ async def test_two_documents_are_scored_and_recorded(
     out = tmp_path / "groq.jsonl"
     assert await ev.run(out, limit=2, pace=0) == 0
     rows = ev.done_lines(out)
-    assert [r["model"] for r in rows] == ["openai/gpt-oss-120b"] * 2
+    assert [r["model"] for r in rows] == [get_settings().groq_model] * 2
     assert all(r["llm"]["json"] == "first" for r in rows)
     assert all(r["result"]["leaked"] == [] for r in rows)
     assert all(r["result"]["titles_truth"] for r in rows)
@@ -85,3 +86,20 @@ async def test_a_different_model_is_refused(scripted: dict[str, Scripted], tmp_p
 
 def test_until_done_sees_the_runner_finish() -> None:
     assert until_done.decide("3 done\n0 documents left\n", until_done.utc_now())[0] == "done"
+
+
+async def test_a_document_refused_before_any_call_neither_crashes_run_nor_report(
+    scripted: dict[str, Scripted],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    failure = [d for d in build(seed=HELD_OUT_SEED) if d.truth.group == "failure"][:1]
+    monkeypatch.setattr(ev, "documents", lambda: [*failure, *build(seed=HELD_OUT_SEED)[:1]])
+    out = tmp_path / "groq.jsonl"
+    assert await ev.run(out, limit=None, pace=0) == 0
+    assert "refused" in capsys.readouterr().out
+    rows = ev.done_lines(out)
+    assert len(rows) == 2 and rows[0]["llm"] is None
+    summary = ev.report(out)
+    assert summary["json"]["first"] == 1

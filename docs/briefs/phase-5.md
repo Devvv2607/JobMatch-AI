@@ -320,7 +320,7 @@ From the Phase 4 PR (#6) description, as written there:
   against +personalisation (no rerank), **not against keyword**.
 - B0's write-up uses these labels.
 
-**Added 2026-12-05 (owner), from 5c-3:**
+**Added 2026-12-05 and 2026-12-08 (owner), from 5c-3:**
 - 5c-3 found that `field` strongly changes profile-mode rankings (top-10 overlap 0–1 of
   10 in the pilot). Groq's parse set a field on 3 profiles that have none; with that field
   removed, the same profiles overlapped 9–10 of 10. Measured with

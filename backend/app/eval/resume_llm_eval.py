@@ -5,7 +5,8 @@ synthetic resumes, scored against answers known by construction.
     python -m app.eval.resume_llm_eval report --out FILE  # summary of what is done
 
 - **Documents:** the held-out seed's documents that reach the LLM (every group but the
-  failure set, which is refused before any call): 65.
+  failure set, which is refused before any call): 59, plus 12 single-column renderings
+  for the downstream check (group "downstream", not in the accuracy numbers).
 - **Path:** exactly what users get under the Groq choice: redaction, the span check,
   `data_class="personal"`, no cache. The chain is Groq only (no Ollama fallback), so
   every reported number comes from one model (owner decision, 2026-12-05).
@@ -196,6 +197,9 @@ async def run(path: Path, limit: int | None, pace: float = PACE_SECONDS) -> int:
                 },
             )
             llm = line["llm"]
+            if llm is None:  # refused before any call (reason recorded in the result)
+                print(f"{doc.truth.doc_id}: refused, {line['result']['reason']}", flush=True)
+                continue
             print(
                 f"{doc.truth.doc_id}: json {llm['json']}, tokens "
                 f"{llm['prompt_tokens']}+{llm['completion_tokens']}",
@@ -220,7 +224,7 @@ def report(path: Path) -> dict[str, Any]:
         held = [
             DocResult(**r["result"])
             for r in rows
-            if r["result"]["group"] != "downstream" and r["llm"]["json"] == status
+            if r["result"]["group"] != "downstream" and (r["llm"] or {}).get("json") == status
         ]
         by_json[status] = summarise(held)["overall"] if held else None
     return {

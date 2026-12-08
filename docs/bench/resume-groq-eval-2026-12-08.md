@@ -6,9 +6,9 @@
 - **Report command:** `docker compose run --rm --no-deps -v ./backend/app:/app/app -v ./docs:/app/docs ingest python -m app.eval.resume_llm_eval report --out /app/docs/bench/resume-groq-eval-2026-12-08.json`.
 - **Raw results:** `resume-groq-eval-2026-12-08.json`. Per-document lines are in the gitignored `eval/synthetic_resumes/groq/heldout-20261205.jsonl` (fictional data).
 - **Documents:** 71, generated at run time and never committed.
-  - **59 held-out documents** that reach the LLM (seed 20261205; the 10 failure documents are refused before any call). Every accuracy number below is on these 59.
+  - **59 held-out documents** that reach the LLM (seed 20261205; the 10 failure documents are refused before any call). Every accuracy number below (accuracy on synthetic resumes, answers known by construction) is on these 59.
   - **12 extra single-column PDFs** for the downstream check, parsed but not counted in the accuracy numbers.
-- **Duration:** three days instead of the two quota days planned. The laptop slept and shut down uncleanly during the run, and one round ran for two days without a log line (decision log, 2026-12-08; `until_done` now supervises rounds).
+- **Duration:** three days instead of the two quota days planned. The laptop slept and shut down uncleanly during the run, and one round ran for two days without a timestamped log line (decision log, 2026-12-08; `until_done` now supervises rounds).
 
 ## JSON validity (gpt-oss-120b)
 
@@ -67,7 +67,7 @@ The hidden-text and failure-document bars are rules-only checks, reported in the
 
 - **Tokens recorded:** 100,698 prompt and 90,523 completion over 71 documents. That's about 1,400 + 1,300 per document, completion included: gpt-oss-120b spends tokens reasoning before the JSON.
 - **This undercounts:** a `json_validate_failed` answer carries no token counts, so those calls are recorded as 0.
-- **Mean wall time:** 9.3 s per document, including Groq's per-minute waits (not the 30 s pacing between documents).
+- **Mean wall time:** 9.3 s per held-out document (59; 9.2 s over all 71), including Groq's per-minute waits (not the 30 s pacing between documents).
 
 ## What this does not show
 

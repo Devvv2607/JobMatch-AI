@@ -224,7 +224,7 @@ async def cmd_build_pairs() -> int:
         ).all()
     await db.dispose()
     cards = {str(job.id): job_card(job, company) for job, company in found}
-    missing = sorted(ids - set(cards) - set(facts)) or sorted(ids - set(cards))
+    missing = sorted(ids - (set(cards) & set(facts)))
     if missing:
         print(f"{len(missing)} jobs not in the snapshot: {missing[:3]}", file=sys.stderr)
         return 1
@@ -382,6 +382,80 @@ def full_report() -> dict[str, Any]:
             mode: {f"{a} - {b}": compare(a, b, mode) for a, b in COMPARISONS} for mode in MODES
         },
         "per_parser": {parser: report(parser) for parser in PARSERS},
+        "causes": causes(),
+        "true_top10_differs_from_phase4_runs": drift(),
+        "fill": fill_summary(),
+    }
+
+
+def causes() -> dict[str, Any]:
+    """How each parsed profile differs from the true one (profile-mode rows): the field
+    set, the levels, the skill set. Counts over the 25 profiles."""
+    from collections import Counter
+
+    profiles = load_profiles()
+    out: dict[str, Any] = {
+        "true_profiles_with_a_field": sum(1 for p in profiles.values() if p.profile.field),
+        "true_levels_per_profile": dict(
+            sorted(Counter(len(p.profile.preferences.seniority) for p in profiles.values()).items())
+        ),
+    }
+    for parser in ("rules", "groq"):
+        fields: Counter[str] = Counter()
+        extra: Counter[str] = Counter()
+        missing: Counter[str] = Counter()
+        level = skills = 0
+        for row in (r for r in rows(parser) if r["mode"] == "profile"):
+            true = profiles[row["profile_id"]].profile
+            parsed = SearchProfile.model_validate(row["parsed_profile"])
+            fields[parsed.field.id if parsed.field else "none"] += 1
+            level += sorted(true.preferences.seniority) != sorted(parsed.preferences.seniority)
+            t = {s.lower(): s for s in true.skills}
+            p = {s.lower(): s for s in parsed.skills}
+            skills += set(t) != set(p)
+            extra.update(p[k] for k in set(p) - set(t))
+            missing.update(t[k] for k in set(t) - set(p))
+        out[parser] = {
+            "field": dict(fields.most_common()),
+            "level_differs": level,
+            "skill_set_differs": skills,
+            "extra_skills": dict(extra.most_common()),
+            "missing_skills": dict(missing.most_common()),
+        }
+    return out
+
+
+def drift() -> dict[str, list[str]]:
+    """Profiles whose true top-10 set today differs from Phase 4's committed rankings
+    (runs.jsonl, same variant): the code has moved since Phase 4's labels were made."""
+    phase4: dict[tuple[str, str], list[str]] = {}
+    for line in (LABELS / "runs.jsonl").read_text(encoding="utf-8").splitlines():
+        r = json.loads(line)
+        mode, variant = r["variant"].split(":", 1)
+        if variant == VARIANT:
+            phase4[(r["profile_id"], mode)] = r["job_ids"]
+    return {
+        mode: sorted(
+            pid
+            for pid, ranked in ranking("true", mode).items()
+            if set(ranked[:K]) != set(phase4.get((pid, mode), [])[:K])
+        )
+        for mode in MODES
+    }
+
+
+def fill_summary() -> dict[str, Any]:
+    """This check's own judge fill (committed export under eval/labels/resume-5c3/export)."""
+    from app.eval.pairs import load_judge, load_pairs
+
+    pairs = load_pairs(FILL / "pairs.jsonl") if (FILL / "pairs.jsonl").exists() else []
+    labels = load_judge(FILL / JUDGE_OUT) if (FILL / JUDGE_OUT).exists() else {}
+    return {
+        "set": FILL.name,
+        "pairs": len(pairs),
+        "labels": len(labels),
+        "models": sorted({r.model for r in labels.values()}),
+        "prompts": sorted({r.prompt for r in labels.values()}),
     }
 
 

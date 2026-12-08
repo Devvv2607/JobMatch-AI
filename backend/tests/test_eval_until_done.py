@@ -140,7 +140,7 @@ class FakeChild:
 
 def run_round(
     tmp_path: Path, child_every: int | None, checks: int | None, pause_at: int | None = None
-) -> tuple[int, list[str], FakeChild]:
+) -> tuple[int | None, list[str], FakeChild]:
     from app.eval import until_done as u
 
     log_path = tmp_path / "run.log"
@@ -172,6 +172,23 @@ def test_a_silent_round_is_stopped_after_thirty_awake_minutes(tmp_path: Path) ->
     from app.eval import until_done as u
 
     code, lines, child = run_round(tmp_path, child_every=None, checks=None, pause_at=2)
-    assert code == -1 and child.stopped
+    assert code is None and child.stopped
     assert child.seen == u.STALL_CHECKS  # the 40 h pause didn't count: awake checks did
     assert any("stalled: no output for 30 min of awake time" in line for line in lines)
+
+
+def test_a_round_that_only_writes_its_output_file_is_not_stalled(tmp_path: Path) -> None:
+    """A judge logging at WARNING writes no log lines, only its output file."""
+    from app.eval import until_done as u
+
+    log_path, out = tmp_path / "run.log", tmp_path / "judge.jsonl"
+    log_path.write_text("")
+    child = FakeChild(out, every=2, checks=u.STALL_CHECKS * 3)  # writes to the output file
+    clock = {"t": datetime(2026, 12, 8, 6, 0, tzinfo=UTC)}
+
+    def sleep(seconds: float) -> None:
+        clock["t"] += timedelta(seconds=seconds)
+        child.tick()
+
+    assert u.supervise(child, log_path, out, now=lambda: clock["t"], sleep=sleep) == 0
+    assert not child.stopped
