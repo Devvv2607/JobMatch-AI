@@ -10,6 +10,7 @@ export type ParseItem = components["schemas"]["Item"];
 export type HiddenFinding = components["schemas"]["HiddenFinding"];
 export type ResumeSettings = components["schemas"]["UserSettingsDoc"];
 export type ResumeSummary = components["schemas"]["ResumeSummary"];
+export type ParseOptions = components["schemas"]["ParseOptions"];
 export type ConfirmRequest = components["schemas"]["ConfirmRequest"];
 export type StoredProfileOut = components["schemas"]["StoredProfile"];
 export type ParseProvider = "groq" | "local";
@@ -37,6 +38,13 @@ export function getSettings(): Promise<Result<ResumeSettings>> {
 
 export function putSettings(body: ResumeSettings): Promise<Result<ResumeSettings>> {
   return call(() => api.PUT("/api/v1/me/settings", { body, headers: authHeaders() }));
+}
+
+/** Shown instead of the local option while no local model runs (owner, 2026-12-05). */
+export const LOCAL_UNAVAILABLE = "Not available on this setup yet.";
+
+export function getOptions(): Promise<Result<ParseOptions>> {
+  return call(() => api.GET("/api/v1/resumes/options", { headers: authHeaders() }));
 }
 
 export function getSummary(): Promise<Result<ResumeSummary>> {

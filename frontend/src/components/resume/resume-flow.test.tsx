@@ -26,6 +26,7 @@ const TEXT = "Asha Verma\nData Engineer | Corvane Systems\nJan 2022 – Present\
 
 let settings: ResumeSettings;
 let parses: ParseStatus[];
+let localAvailable: boolean;
 
 function parse(status: string, extra: Partial<ParseStatus> = {}): ParseStatus {
   return {
@@ -76,6 +77,8 @@ beforeEach(() => {
   settings = { parse_provider: null, delete_original_after_parse: false };
   parses = [];
   router.push.mockClear();
+  localAvailable = true;
+  fakeApi.on("GET /api/v1/resumes/options", () => json({ local_available: localAvailable }));
   fakeApi.on("GET /api/v1/me/settings", () => json(settings));
   fakeApi.on("PUT /api/v1/me/settings", async (request) => {
     settings = (await request.json()) as ResumeSettings;
@@ -240,6 +243,36 @@ describe("Resume flow", () => {
     await user.click(screen.getByRole("button", { name: "Upload another file" }));
     expect(discarded).toBe(true);
     expect(await screen.findByLabelText("Your resume")).toBeInTheDocument();
+  });
+
+  it("without a local model, shows this-server-only as not available, and Groq still works", async () => {
+    localAvailable = false;
+    settings = { parse_provider: "local", delete_original_after_parse: false };
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(
+      <main>
+        <ResumeFlow />
+      </main>,
+    );
+    const local = await screen.findByRole("radio", { name: "Read it on this server only (slower)" });
+    expect(local).toBeDisabled();
+    expect(local).not.toBeChecked();
+    expect(screen.getByText("Not available on this setup yet.")).toBeInTheDocument();
+    // The saved "local" isn't used: the upload waits for a choice that works here.
+    expect(screen.getByRole("button", { name: "Read my resume" })).toBeDisabled();
+    await expectNoAxeViolations(document.body);
+    await user.click(screen.getByRole("radio", { name: "Read it with Groq (fast)" }));
+    expect(screen.getByRole("radio", { name: "Read it with Groq (fast)" })).toBeChecked();
+  });
+
+  it("without a local model, the name question doesn't offer this server", async () => {
+    localAvailable = false;
+    parses = [parse("needs_choice", { reason: "name_not_found" })];
+    settings = { parse_provider: "groq", delete_original_after_parse: false };
+    render(<ResumeFlow />);
+    expect(await screen.findByRole("button", { name: "Use our rules only" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Read it on this server only" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Reading it on this server only: Not available on this setup yet/)).toBeInTheDocument();
   });
 
   it("signed out, asks to sign in", () => {

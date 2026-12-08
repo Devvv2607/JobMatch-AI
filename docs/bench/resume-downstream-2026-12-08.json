@@ -1,0 +1,1615 @@
+{
+  "judge": "gemini-3.5-flash-lite, eval_judge rubric, input v3 (LLM-judged)",
+  "label_set": "eval-2026-11-25",
+  "variant": "rerank_10_128",
+  "main_mode": "profile",
+  "note": "query mode's top 10 barely depends on the profile: it can't show parsing effects",
+  "comparisons": {
+    "query": {
+      "groq - true": {
+        "a": "groq",
+        "b": "true",
+        "mode": "query",
+        "profiles": 25,
+        "ndcg10_a_mean": 0.5200889516186752,
+        "ndcg10_b_mean": 0.5227010974214313,
+        "ndcg10_a_minus_b": {
+          "mean": -0.002612145802756185,
+          "ci_low": -0.007026423648483864,
+          "ci_high": 0.000564991119734869,
+          "n": 25
+        },
+        "top10_overlap_mean": 1.0
+      },
+      "groq-nofield - true": {
+        "a": "groq-nofield",
+        "b": "true",
+        "mode": "query",
+        "profiles": 25,
+        "ndcg10_a_mean": 0.5200889516186752,
+        "ndcg10_b_mean": 0.5227010974214313,
+        "ndcg10_a_minus_b": {
+          "mean": -0.002612145802756185,
+          "ci_low": -0.007026423648483864,
+          "ci_high": 0.000564991119734869,
+          "n": 25
+        },
+        "top10_overlap_mean": 1.0
+      },
+      "groq - groq-nofield": {
+        "a": "groq",
+        "b": "groq-nofield",
+        "mode": "query",
+        "profiles": 25,
+        "ndcg10_a_mean": 0.5200889516186752,
+        "ndcg10_b_mean": 0.5200889516186752,
+        "ndcg10_a_minus_b": {
+          "mean": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n": 25
+        },
+        "top10_overlap_mean": 1.0
+      },
+      "rules - true": {
+        "a": "rules",
+        "b": "true",
+        "mode": "query",
+        "profiles": 25,
+        "ndcg10_a_mean": 0.5191180348142784,
+        "ndcg10_b_mean": 0.5227010974214313,
+        "ndcg10_a_minus_b": {
+          "mean": -0.0035830626071529314,
+          "ci_low": -0.007997433096797986,
+          "ci_high": -0.00016339095842988861,
+          "n": 25
+        },
+        "top10_overlap_mean": 1.0
+      }
+    },
+    "profile": {
+      "groq - true": {
+        "a": "groq",
+        "b": "true",
+        "mode": "profile",
+        "profiles": 25,
+        "ndcg10_a_mean": 0.4244409777339831,
+        "ndcg10_b_mean": 0.5237540155029372,
+        "ndcg10_a_minus_b": {
+          "mean": -0.09931303776895403,
+          "ci_low": -0.18435442564080134,
+          "ci_high": -0.019505743675559108,
+          "n": 25
+        },
+        "top10_overlap_mean": 0.132
+      },
+      "groq-nofield - true": {
+        "a": "groq-nofield",
+        "b": "true",
+        "mode": "profile",
+        "profiles": 25,
+        "ndcg10_a_mean": 0.5161662977442201,
+        "ndcg10_b_mean": 0.5237540155029372,
+        "ndcg10_a_minus_b": {
+          "mean": -0.007587717758717051,
+          "ci_low": -0.030570995769670838,
+          "ci_high": 0.011824248910787817,
+          "n": 25
+        },
+        "top10_overlap_mean": 0.856
+      },
+      "groq - groq-nofield": {
+        "a": "groq",
+        "b": "groq-nofield",
+        "mode": "profile",
+        "profiles": 25,
+        "ndcg10_a_mean": 0.4244409777339831,
+        "ndcg10_b_mean": 0.5161662977442201,
+        "ndcg10_a_minus_b": {
+          "mean": -0.09172532001023698,
+          "ci_low": -0.1712218214729978,
+          "ci_high": -0.018185652882882382,
+          "n": 25
+        },
+        "top10_overlap_mean": 0.16399999999999998
+      },
+      "rules - true": {
+        "a": "rules",
+        "b": "true",
+        "mode": "profile",
+        "profiles": 25,
+        "ndcg10_a_mean": 0.5152393533542778,
+        "ndcg10_b_mean": 0.5237540155029372,
+        "ndcg10_a_minus_b": {
+          "mean": -0.008514662148659372,
+          "ci_low": -0.031330545630008054,
+          "ci_high": 0.010854887993838071,
+          "n": 25
+        },
+        "top10_overlap_mean": 0.848
+      }
+    }
+  },
+  "per_parser": {
+    "rules": {
+      "parser": "rules",
+      "query": {
+        "pairs": 25,
+        "variant": "query:rerank_10_128",
+        "top10_same_order": 15,
+        "judge": "gemini-3.5-flash-lite (Phase 4 final labels, input v3), LLM-judged",
+        "ndcg10_true_mean": 0.5227010974214313,
+        "ndcg10_parsed_mean": 0.5191180348142784,
+        "ndcg10_parsed_minus_true": {
+          "mean": -0.0035830626071529314,
+          "ci_low": -0.00799728552848405,
+          "ci_high": -0.00023183658811045548,
+          "n": 25
+        },
+        "top10_overlap_mean": 1.0,
+        "top10_overlap_distribution": {
+          "0.0": 0,
+          "0.1": 0,
+          "0.2": 0,
+          "0.3": 0,
+          "0.4": 0,
+          "0.5": 0,
+          "0.6": 0,
+          "0.7": 0,
+          "0.8": 0,
+          "0.9": 0,
+          "1.0": 25
+        },
+        "parsed_top10_judged_mean": 1.0,
+        "per_profile": [
+          {
+            "profile_id": "p01",
+            "true": 0.5562173846667069,
+            "parsed": 0.5562173846667069,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p02",
+            "true": 0.40457844992909137,
+            "parsed": 0.4120939385665848,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p03",
+            "true": 0.9575861412006988,
+            "parsed": 0.9575861412006988,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p05",
+            "true": 0.360037557552593,
+            "parsed": 0.360037557552593,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p08",
+            "true": 0.5454428434380914,
+            "parsed": 0.5275958208867088,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p04",
+            "true": 0.3006590054981049,
+            "parsed": 0.3006590054981049,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p06",
+            "true": 0.5177324577953522,
+            "parsed": 0.5177324577953522,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p07",
+            "true": 0.4228239587332929,
+            "parsed": 0.4228239587332929,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p09",
+            "true": 1.0,
+            "parsed": 1.0,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p10",
+            "true": 0.5434417003179891,
+            "parsed": 0.5434417003179891,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p11",
+            "true": 0.4793097525819387,
+            "parsed": 0.4793097525819387,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p12",
+            "true": 0.5470047237128811,
+            "parsed": 0.5470047237128811,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p13",
+            "true": 0.5145337640198497,
+            "parsed": 0.5145337640198497,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p14",
+            "true": 0.34160639133297777,
+            "parsed": 0.3422579496264914,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p15",
+            "true": 0.693310776928427,
+            "parsed": 0.687228606356297,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p16",
+            "true": 0.38485923800032096,
+            "parsed": 0.3820926883093476,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p17",
+            "true": 0.6471540986972185,
+            "parsed": 0.6471540986972185,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p18",
+            "true": 0.5058980112204838,
+            "parsed": 0.5058980112204838,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p19",
+            "true": 0.6538529303951799,
+            "parsed": 0.6260944255593115,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p20",
+            "true": 0.2429476462079607,
+            "parsed": 0.2429476462079607,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p21",
+            "true": 0.5995998403695962,
+            "parsed": 0.5587624925889696,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p22",
+            "true": 0.5962996377403759,
+            "parsed": 0.5962996377403759,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p23",
+            "true": 0.4895832070068031,
+            "parsed": 0.4911860005621544,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p24",
+            "true": 0.3115562366724727,
+            "parsed": 0.30750142643827194,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p25",
+            "true": 0.45149168151737773,
+            "parsed": 0.45149168151737773,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          }
+        ]
+      },
+      "profile": {
+        "pairs": 25,
+        "variant": "profile:rerank_10_128",
+        "top10_same_order": 1,
+        "judge": "gemini-3.5-flash-lite (Phase 4 final labels, input v3), LLM-judged",
+        "ndcg10_true_mean": 0.5237540155029372,
+        "ndcg10_parsed_mean": 0.5152393533542778,
+        "ndcg10_parsed_minus_true": {
+          "mean": -0.008514662148659372,
+          "ci_low": -0.03151215075846108,
+          "ci_high": 0.010878004134676326,
+          "n": 25
+        },
+        "top10_overlap_mean": 0.848,
+        "top10_overlap_distribution": {
+          "0.0": 0,
+          "0.1": 0,
+          "0.2": 0,
+          "0.3": 1,
+          "0.4": 0,
+          "0.5": 0,
+          "0.6": 2,
+          "0.7": 2,
+          "0.8": 7,
+          "0.9": 3,
+          "1.0": 10
+        },
+        "parsed_top10_judged_mean": 1.0,
+        "per_profile": [
+          {
+            "profile_id": "p01",
+            "true": 0.22543762195673261,
+            "parsed": 0.22543762195673261,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p02",
+            "true": 0.35585180662758376,
+            "parsed": 0.3296053037093332,
+            "overlap": 0.8,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p03",
+            "true": 0.8990684392693267,
+            "parsed": 0.9368077570869662,
+            "overlap": 0.6,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p05",
+            "true": 0.4163460524722884,
+            "parsed": 0.40912725295468044,
+            "overlap": 0.9,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p08",
+            "true": 0.18133950216451403,
+            "parsed": 0.16423412244343566,
+            "overlap": 0.7,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p04",
+            "true": 0.327094403644585,
+            "parsed": 0.327094403644585,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p06",
+            "true": 0.3982346076314141,
+            "parsed": 0.4025687695649546,
+            "overlap": 0.9,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p07",
+            "true": 0.26644459477458643,
+            "parsed": 0.26644459477458643,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p09",
+            "true": 1.0,
+            "parsed": 1.0,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p10",
+            "true": 0.5747405489838048,
+            "parsed": 0.5747405489838048,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p11",
+            "true": 0.528277591148587,
+            "parsed": 0.5062434147255168,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p12",
+            "true": 0.7317163203094083,
+            "parsed": 0.5292119357769515,
+            "overlap": 0.8,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p13",
+            "true": 0.25770757848405706,
+            "parsed": 0.25770757848405706,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p14",
+            "true": 0.511371979337419,
+            "parsed": 0.5398507392313743,
+            "overlap": 0.8,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p15",
+            "true": 0.4945622671561385,
+            "parsed": 0.43038947444406817,
+            "overlap": 0.8,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p16",
+            "true": 0.5467471876048008,
+            "parsed": 0.6571020231706641,
+            "overlap": 0.7,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p17",
+            "true": 0.7389534877933113,
+            "parsed": 0.6692342199978253,
+            "overlap": 0.8,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p18",
+            "true": 0.3279802563409791,
+            "parsed": 0.3996816381801322,
+            "overlap": 0.8,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p19",
+            "true": 0.9285330997947838,
+            "parsed": 0.9154572247517104,
+            "overlap": 0.6,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p20",
+            "true": 0.6385504794149334,
+            "parsed": 0.6385504794149334,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p21",
+            "true": 0.5686106250294294,
+            "parsed": 0.540186205862798,
+            "overlap": 0.9,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p22",
+            "true": 0.7806620662116088,
+            "parsed": 0.7806620662116088,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p23",
+            "true": 0.4363061236566179,
+            "parsed": 0.41776769321140317,
+            "overlap": 0.8,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p24",
+            "true": 0.6290287509269517,
+            "parsed": 0.6325937684352553,
+            "overlap": 0.3,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p25",
+            "true": 0.3302849968395667,
+            "parsed": 0.3302849968395667,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          }
+        ]
+      }
+    },
+    "groq": {
+      "parser": "groq",
+      "query": {
+        "pairs": 25,
+        "variant": "query:rerank_10_128",
+        "top10_same_order": 15,
+        "judge": "gemini-3.5-flash-lite (Phase 4 final labels, input v3), LLM-judged",
+        "ndcg10_true_mean": 0.5227010974214313,
+        "ndcg10_parsed_mean": 0.5200889516186752,
+        "ndcg10_parsed_minus_true": {
+          "mean": -0.002612145802756185,
+          "ci_low": -0.006986211268873109,
+          "ci_high": 0.0005640656786286159,
+          "n": 25
+        },
+        "top10_overlap_mean": 1.0,
+        "top10_overlap_distribution": {
+          "0.0": 0,
+          "0.1": 0,
+          "0.2": 0,
+          "0.3": 0,
+          "0.4": 0,
+          "0.5": 0,
+          "0.6": 0,
+          "0.7": 0,
+          "0.8": 0,
+          "0.9": 0,
+          "1.0": 25
+        },
+        "parsed_top10_judged_mean": 1.0,
+        "per_profile": [
+          {
+            "profile_id": "p01",
+            "true": 0.5562173846667069,
+            "parsed": 0.5562173846667069,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p05",
+            "true": 0.360037557552593,
+            "parsed": 0.360037557552593,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p08",
+            "true": 0.5454428434380914,
+            "parsed": 0.5518687409966274,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p02",
+            "true": 0.40457844992909137,
+            "parsed": 0.4120939385665848,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p03",
+            "true": 0.9575861412006988,
+            "parsed": 0.9575861412006988,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p04",
+            "true": 0.3006590054981049,
+            "parsed": 0.3006590054981049,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p06",
+            "true": 0.5177324577953522,
+            "parsed": 0.5177324577953522,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p07",
+            "true": 0.4228239587332929,
+            "parsed": 0.4228239587332929,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p09",
+            "true": 1.0,
+            "parsed": 1.0,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p10",
+            "true": 0.5434417003179891,
+            "parsed": 0.5434417003179891,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p11",
+            "true": 0.4793097525819387,
+            "parsed": 0.4793097525819387,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p12",
+            "true": 0.5470047237128811,
+            "parsed": 0.5470047237128811,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p13",
+            "true": 0.5145337640198497,
+            "parsed": 0.5145337640198497,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p14",
+            "true": 0.34160639133297777,
+            "parsed": 0.3422579496264914,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p15",
+            "true": 0.693310776928427,
+            "parsed": 0.687228606356297,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p16",
+            "true": 0.38485923800032096,
+            "parsed": 0.3820926883093476,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p17",
+            "true": 0.6471540986972185,
+            "parsed": 0.6471540986972185,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p18",
+            "true": 0.5058980112204838,
+            "parsed": 0.5058980112204838,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p19",
+            "true": 0.6538529303951799,
+            "parsed": 0.6260944255593115,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p20",
+            "true": 0.2429476462079607,
+            "parsed": 0.2429476462079607,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p21",
+            "true": 0.5995998403695962,
+            "parsed": 0.5587624925889696,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p22",
+            "true": 0.5962996377403759,
+            "parsed": 0.5962996377403759,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p23",
+            "true": 0.4895832070068031,
+            "parsed": 0.4911860005621544,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p24",
+            "true": 0.3115562366724727,
+            "parsed": 0.30750142643827194,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p25",
+            "true": 0.45149168151737773,
+            "parsed": 0.45149168151737773,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          }
+        ]
+      },
+      "profile": {
+        "pairs": 25,
+        "variant": "profile:rerank_10_128",
+        "top10_same_order": 0,
+        "judge": "gemini-3.5-flash-lite (Phase 4 final labels, input v3), LLM-judged",
+        "ndcg10_true_mean": 0.5237540155029372,
+        "ndcg10_parsed_mean": 0.4244409777339831,
+        "ndcg10_parsed_minus_true": {
+          "mean": -0.09931303776895403,
+          "ci_low": -0.1849999476815667,
+          "ci_high": -0.020598112496529195,
+          "n": 25
+        },
+        "top10_overlap_mean": 0.132,
+        "top10_overlap_distribution": {
+          "0.0": 15,
+          "0.1": 6,
+          "0.2": 1,
+          "0.3": 0,
+          "0.4": 0,
+          "0.5": 0,
+          "0.6": 1,
+          "0.7": 0,
+          "0.8": 0,
+          "0.9": 1,
+          "1.0": 1
+        },
+        "parsed_top10_judged_mean": 1.0,
+        "per_profile": [
+          {
+            "profile_id": "p01",
+            "true": 0.22543762195673261,
+            "parsed": 0.5127138566044069,
+            "overlap": 0.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p05",
+            "true": 0.4163460524722884,
+            "parsed": 0.4960126723865934,
+            "overlap": 0.1,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p08",
+            "true": 0.18133950216451403,
+            "parsed": 0.2632893985675103,
+            "overlap": 0.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p02",
+            "true": 0.35585180662758376,
+            "parsed": 0.09226428594569905,
+            "overlap": 0.1,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p03",
+            "true": 0.8990684392693267,
+            "parsed": 0.5554681374979891,
+            "overlap": 0.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p04",
+            "true": 0.327094403644585,
+            "parsed": 0.327094403644585,
+            "overlap": 0.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p06",
+            "true": 0.3982346076314141,
+            "parsed": 0.4461895475932175,
+            "overlap": 0.1,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p07",
+            "true": 0.26644459477458643,
+            "parsed": 0.26644459477458643,
+            "overlap": 0.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p09",
+            "true": 1.0,
+            "parsed": 0.5523444497378793,
+            "overlap": 0.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p10",
+            "true": 0.5747405489838048,
+            "parsed": 0.5874229027480133,
+            "overlap": 0.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p11",
+            "true": 0.528277591148587,
+            "parsed": 0.26287877623107364,
+            "overlap": 0.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p12",
+            "true": 0.7317163203094083,
+            "parsed": 0.2955011935156696,
+            "overlap": 0.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p13",
+            "true": 0.25770757848405706,
+            "parsed": 0.4089590881826096,
+            "overlap": 0.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p14",
+            "true": 0.511371979337419,
+            "parsed": 0.5485198148335622,
+            "overlap": 0.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p15",
+            "true": 0.4945622671561385,
+            "parsed": 0.22543762195673261,
+            "overlap": 0.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p16",
+            "true": 0.5467471876048008,
+            "parsed": 0.5531593747586455,
+            "overlap": 0.1,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p17",
+            "true": 0.7389534877933113,
+            "parsed": 0.23707056755859726,
+            "overlap": 0.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p18",
+            "true": 0.3279802563409791,
+            "parsed": 0.29811523459572936,
+            "overlap": 0.1,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p19",
+            "true": 0.9285330997947838,
+            "parsed": 0.9154572247517104,
+            "overlap": 0.6,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p20",
+            "true": 0.6385504794149334,
+            "parsed": 0.6097175076014236,
+            "overlap": 0.1,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p21",
+            "true": 0.5686106250294294,
+            "parsed": 0.540186205862798,
+            "overlap": 0.9,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p22",
+            "true": 0.7806620662116088,
+            "parsed": 0.7806620662116088,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p23",
+            "true": 0.4363061236566179,
+            "parsed": 0.39453415214053056,
+            "overlap": 0.2,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p24",
+            "true": 0.6290287509269517,
+            "parsed": 0.1175545794780145,
+            "overlap": 0.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p25",
+            "true": 0.3302849968395667,
+            "parsed": 0.32402678617039177,
+            "overlap": 0.0,
+            "same_order": false,
+            "judged": 1.0
+          }
+        ]
+      }
+    },
+    "groq-nofield": {
+      "parser": "groq-nofield",
+      "query": {
+        "pairs": 25,
+        "variant": "query:rerank_10_128",
+        "top10_same_order": 15,
+        "judge": "gemini-3.5-flash-lite (Phase 4 final labels, input v3), LLM-judged",
+        "ndcg10_true_mean": 0.5227010974214313,
+        "ndcg10_parsed_mean": 0.5200889516186752,
+        "ndcg10_parsed_minus_true": {
+          "mean": -0.002612145802756185,
+          "ci_low": -0.006986211268873109,
+          "ci_high": 0.0005640656786286159,
+          "n": 25
+        },
+        "top10_overlap_mean": 1.0,
+        "top10_overlap_distribution": {
+          "0.0": 0,
+          "0.1": 0,
+          "0.2": 0,
+          "0.3": 0,
+          "0.4": 0,
+          "0.5": 0,
+          "0.6": 0,
+          "0.7": 0,
+          "0.8": 0,
+          "0.9": 0,
+          "1.0": 25
+        },
+        "parsed_top10_judged_mean": 1.0,
+        "per_profile": [
+          {
+            "profile_id": "p01",
+            "true": 0.5562173846667069,
+            "parsed": 0.5562173846667069,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p05",
+            "true": 0.360037557552593,
+            "parsed": 0.360037557552593,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p08",
+            "true": 0.5454428434380914,
+            "parsed": 0.5518687409966274,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p02",
+            "true": 0.40457844992909137,
+            "parsed": 0.4120939385665848,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p03",
+            "true": 0.9575861412006988,
+            "parsed": 0.9575861412006988,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p04",
+            "true": 0.3006590054981049,
+            "parsed": 0.3006590054981049,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p06",
+            "true": 0.5177324577953522,
+            "parsed": 0.5177324577953522,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p07",
+            "true": 0.4228239587332929,
+            "parsed": 0.4228239587332929,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p09",
+            "true": 1.0,
+            "parsed": 1.0,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p10",
+            "true": 0.5434417003179891,
+            "parsed": 0.5434417003179891,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p11",
+            "true": 0.4793097525819387,
+            "parsed": 0.4793097525819387,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p12",
+            "true": 0.5470047237128811,
+            "parsed": 0.5470047237128811,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p13",
+            "true": 0.5145337640198497,
+            "parsed": 0.5145337640198497,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p14",
+            "true": 0.34160639133297777,
+            "parsed": 0.3422579496264914,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p15",
+            "true": 0.693310776928427,
+            "parsed": 0.687228606356297,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p16",
+            "true": 0.38485923800032096,
+            "parsed": 0.3820926883093476,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p17",
+            "true": 0.6471540986972185,
+            "parsed": 0.6471540986972185,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p18",
+            "true": 0.5058980112204838,
+            "parsed": 0.5058980112204838,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p19",
+            "true": 0.6538529303951799,
+            "parsed": 0.6260944255593115,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p20",
+            "true": 0.2429476462079607,
+            "parsed": 0.2429476462079607,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p21",
+            "true": 0.5995998403695962,
+            "parsed": 0.5587624925889696,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p22",
+            "true": 0.5962996377403759,
+            "parsed": 0.5962996377403759,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p23",
+            "true": 0.4895832070068031,
+            "parsed": 0.4911860005621544,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p24",
+            "true": 0.3115562366724727,
+            "parsed": 0.30750142643827194,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p25",
+            "true": 0.45149168151737773,
+            "parsed": 0.45149168151737773,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          }
+        ]
+      },
+      "profile": {
+        "pairs": 25,
+        "variant": "profile:rerank_10_128",
+        "top10_same_order": 1,
+        "judge": "gemini-3.5-flash-lite (Phase 4 final labels, input v3), LLM-judged",
+        "ndcg10_true_mean": 0.5237540155029372,
+        "ndcg10_parsed_mean": 0.5161662977442201,
+        "ndcg10_parsed_minus_true": {
+          "mean": -0.007587717758717051,
+          "ci_low": -0.030526160990196206,
+          "ci_high": 0.011910738820625695,
+          "n": 25
+        },
+        "top10_overlap_mean": 0.856,
+        "top10_overlap_distribution": {
+          "0.0": 0,
+          "0.1": 0,
+          "0.2": 0,
+          "0.3": 1,
+          "0.4": 0,
+          "0.5": 0,
+          "0.6": 2,
+          "0.7": 1,
+          "0.8": 7,
+          "0.9": 4,
+          "1.0": 10
+        },
+        "parsed_top10_judged_mean": 1.0,
+        "per_profile": [
+          {
+            "profile_id": "p01",
+            "true": 0.22543762195673261,
+            "parsed": 0.22543762195673261,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p05",
+            "true": 0.4163460524722884,
+            "parsed": 0.40912725295468044,
+            "overlap": 0.9,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p08",
+            "true": 0.18133950216451403,
+            "parsed": 0.1874077321919937,
+            "overlap": 0.9,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p02",
+            "true": 0.35585180662758376,
+            "parsed": 0.3296053037093332,
+            "overlap": 0.8,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p03",
+            "true": 0.8990684392693267,
+            "parsed": 0.9368077570869662,
+            "overlap": 0.6,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p04",
+            "true": 0.327094403644585,
+            "parsed": 0.327094403644585,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p06",
+            "true": 0.3982346076314141,
+            "parsed": 0.4025687695649546,
+            "overlap": 0.9,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p07",
+            "true": 0.26644459477458643,
+            "parsed": 0.26644459477458643,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p09",
+            "true": 1.0,
+            "parsed": 1.0,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p10",
+            "true": 0.5747405489838048,
+            "parsed": 0.5747405489838048,
+            "overlap": 1.0,
+            "same_order": true,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p11",
+            "true": 0.528277591148587,
+            "parsed": 0.5062434147255168,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p12",
+            "true": 0.7317163203094083,
+            "parsed": 0.5292119357769515,
+            "overlap": 0.8,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p13",
+            "true": 0.25770757848405706,
+            "parsed": 0.25770757848405706,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p14",
+            "true": 0.511371979337419,
+            "parsed": 0.5398507392313743,
+            "overlap": 0.8,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p15",
+            "true": 0.4945622671561385,
+            "parsed": 0.43038947444406817,
+            "overlap": 0.8,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p16",
+            "true": 0.5467471876048008,
+            "parsed": 0.6571020231706641,
+            "overlap": 0.7,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p17",
+            "true": 0.7389534877933113,
+            "parsed": 0.6692342199978253,
+            "overlap": 0.8,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p18",
+            "true": 0.3279802563409791,
+            "parsed": 0.3996816381801322,
+            "overlap": 0.8,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p19",
+            "true": 0.9285330997947838,
+            "parsed": 0.9154572247517104,
+            "overlap": 0.6,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p20",
+            "true": 0.6385504794149334,
+            "parsed": 0.6385504794149334,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p21",
+            "true": 0.5686106250294294,
+            "parsed": 0.540186205862798,
+            "overlap": 0.9,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p22",
+            "true": 0.7806620662116088,
+            "parsed": 0.7806620662116088,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p23",
+            "true": 0.4363061236566179,
+            "parsed": 0.41776769321140317,
+            "overlap": 0.8,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p24",
+            "true": 0.6290287509269517,
+            "parsed": 0.6325937684352553,
+            "overlap": 0.3,
+            "same_order": false,
+            "judged": 1.0
+          },
+          {
+            "profile_id": "p25",
+            "true": 0.3302849968395667,
+            "parsed": 0.3302849968395667,
+            "overlap": 1.0,
+            "same_order": false,
+            "judged": 1.0
+          }
+        ]
+      }
+    }
+  },
+  "causes": {
+    "true_profiles_with_a_field": 0,
+    "true_levels_per_profile": {
+      "1": 3,
+      "2": 21,
+      "3": 1
+    },
+    "rules": {
+      "field": {
+        "none": 25
+      },
+      "level_differs": 22,
+      "skill_set_differs": 14,
+      "extra_skills": {
+        "Machine learning": 6,
+        "Testing": 4,
+        "Statistics": 2
+      },
+      "missing_skills": {
+        "Go": 2
+      }
+    },
+    "groq": {
+      "field": {
+        "ml_ai": 6,
+        "data": 5,
+        "backend": 4,
+        "product_analyst": 4,
+        "full_stack": 3,
+        "none": 3
+      },
+      "level_differs": 22,
+      "skill_set_differs": 13,
+      "extra_skills": {
+        "Machine learning": 6,
+        "Testing": 4,
+        "Statistics": 2
+      },
+      "missing_skills": {
+        "Go": 1
+      }
+    }
+  },
+  "true_top10_differs_from_phase4_runs": {
+    "query": [
+      "p01",
+      "p02",
+      "p03",
+      "p04",
+      "p06",
+      "p07",
+      "p10",
+      "p13",
+      "p14",
+      "p15",
+      "p17",
+      "p18",
+      "p19",
+      "p22",
+      "p25"
+    ],
+    "profile": [
+      "p01",
+      "p03",
+      "p04",
+      "p10",
+      "p13",
+      "p17",
+      "p18",
+      "p19",
+      "p22",
+      "p23"
+    ]
+  },
+  "fill": {
+    "set": "resume-5c3",
+    "pairs": 202,
+    "labels": 202,
+    "models": [
+      "gemini-3.5-flash-lite"
+    ],
+    "prompts": [
+      "eval_judge/v1+input3"
+    ]
+  }
+}

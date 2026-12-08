@@ -11,11 +11,13 @@ import { ReviewScreen } from "@/components/resume/review-screen";
 import { useAuthOptional } from "@/lib/auth";
 import { loadAccountProfile } from "@/lib/profile/store";
 import {
+  LOCAL_UNAVAILABLE,
   RETRYABLE,
   STEP_TEXT,
   confirmParse,
   continueParse,
   discardPending,
+  getOptions,
   getParse,
   getSettings,
   getSummary,
@@ -69,6 +71,8 @@ function SignedInFlow() {
   const [stage, setStage] = useState<Stage>({ kind: "loading" });
   const [settings, setSettings] = useState<ResumeSettings | null>(null);
   const [choice, setChoice] = useState<ParseProvider | null>(null);
+  // Until the options load, the local option is offered as before.
+  const [localAvailable, setLocalAvailable] = useState(true);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -77,11 +81,15 @@ function SignedInFlow() {
   useEffect(() => {
     let live = true;
     (async () => {
-      const [s, summary] = await Promise.all([getSettings(), getSummary()]);
+      const [s, summary, options] = await Promise.all([getSettings(), getSummary(), getOptions()]);
       if (!live) return;
       if (!s.ok) return setStage({ kind: "error", message: s.error.message });
+      const local = options.ok ? options.data.local_available : false;
+      setLocalAvailable(local);
       setSettings(s.data);
-      setChoice(s.data.parse_provider ?? null);
+      // A saved "this server only" can't be used without a local model: ask again.
+      const saved = s.data.parse_provider ?? null;
+      setChoice(saved === "local" && !local ? null : saved);
       const pending = summary.ok ? summary.data.pending_id : null;
       setStage(pending ? { kind: "parsing", resumeId: pending, status: null } : { kind: "choose" });
     })();
@@ -174,7 +182,7 @@ function SignedInFlow() {
   if (stage.kind === "choose") {
     return (
       <form noValidate onSubmit={upload} className="space-y-8">
-        <ConsentChoice value={choice} onChange={setChoice} />
+        <ConsentChoice value={choice} onChange={setChoice} localAvailable={localAvailable} />
         <div className="flex flex-col gap-1.5">
           <label htmlFor="resume-file" className="text-[0.9375rem] font-medium">
             Your resume
@@ -257,13 +265,15 @@ function SignedInFlow() {
           <Button disabled={busy} onClick={() => void act(() => continueParse(resumeId, "continue"), resumeId)}>
             Read it anyway
           </Button>
-          <Button
-            variant="quiet"
-            disabled={busy}
-            onClick={() => void act(() => continueParse(resumeId, "local"), resumeId)}
-          >
-            Read it on this server only
-          </Button>
+          {localAvailable && (
+            <Button
+              variant="quiet"
+              disabled={busy}
+              onClick={() => void act(() => continueParse(resumeId, "local"), resumeId)}
+            >
+              Read it on this server only
+            </Button>
+          )}
           <Button
             variant="quiet"
             disabled={busy}
@@ -272,6 +282,9 @@ function SignedInFlow() {
             Use our rules only
           </Button>
         </div>
+        {!localAvailable && (
+          <p className="text-sm text-muted">Reading it on this server only: {LOCAL_UNAVAILABLE}</p>
+        )}
       </div>
     );
   }

@@ -41,6 +41,7 @@ beforeEach(async () => {
     account = { ...((await request.json()) as StoredProfile), updated_at: "2026-12-03T00:00:00.000Z" };
     return json(account);
   });
+  fakeApi.on("GET /api/v1/resumes/options", () => json({ local_available: true }));
   fakeApi.on("GET /api/v1/me/settings", () => json({ parse_provider: null, delete_original_after_parse: false }));
   fakeApi.on("GET /api/v1/resumes", () => json({ confirmed_id: null, has_original: false, pending_id: null }));
   setMode({ kind: "account", userId: "u1", accessToken: "t" });

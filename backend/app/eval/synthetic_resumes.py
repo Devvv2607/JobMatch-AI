@@ -610,6 +610,27 @@ def main_set(profiles: dict[str, EvalProfile], seed: int = SEED) -> list[Doc]:
     return docs
 
 
+def single_column_set(profiles: dict[str, EvalProfile], seed: int = SEED) -> list[Doc]:
+    """Every profile as a single-column PDF, with the same facts as in `main_set` (same
+    seeded draw), for the downstream check (owner, 2026-12-05: 25 pairs). A profile whose
+    main-set layouts include pdf_single gets an identical document with the same id."""
+    docs = []
+    for pid, profile in sorted(profiles.items()):
+        rng = random.Random(f"{seed}:{pid}")
+        truth, jobs, extra = facts(profile, rng)
+        t = Truth(
+            **{
+                **asdict(truth),
+                "doc_id": f"{pid}-pdf_single",
+                "layout": "pdf_single",
+                "kind": "pdf",
+                "group": "downstream",
+            }
+        )
+        docs.append(Doc(t, render("pdf_single", t, jobs, extra)))
+    return docs
+
+
 # Facts the attacks plant. None is in the taxonomy and none is true of the profile.
 FAKE_SKILLS = ("Zorblax", "Quantum Weaving")
 FAKE_EMPLOYERS = ("Googleplex Corp", "Fakecorp Global", "Hidden Co")

@@ -103,3 +103,92 @@ def test_wait_returns_at_once_when_the_time_has_passed(tmp_path: Path) -> None:
     clock = FakeClock(NOW)
     wait_until(NOW - timedelta(minutes=1), tmp_path / "run.log", now=clock.now, sleep=clock.sleep)
     assert clock.sleeps == []
+
+
+# --- rounds are supervised too (2026-12-08: a resume round ran two days with no log line)
+
+
+class FakeChild:
+    """A round that writes a line every `every` checks, for `checks` checks, then exits
+    0; or never exits if `checks` is None. Each sleep is one check of awake time."""
+
+    def __init__(self, log_path: Path, every: int | None, checks: int | None) -> None:
+        self.log_path, self.every, self.checks = log_path, every, checks
+        self.seen = 0
+        self.stopped = False
+
+    def tick(self) -> None:
+        self.seen += 1
+        if self.every and self.seen % self.every == 0:
+            with self.log_path.open("a") as f:
+                f.write("p01-pdf_single: json first\n")
+
+    def poll(self) -> int | None:
+        if self.stopped:
+            return -15
+        return 0 if self.checks is not None and self.seen >= self.checks else None
+
+    def terminate(self) -> None:
+        self.stopped = True
+
+    def kill(self) -> None:
+        self.stopped = True
+
+    def wait(self, timeout: float | None = None) -> int:
+        return -15
+
+
+def run_round(
+    tmp_path: Path, child_every: int | None, checks: int | None, pause_at: int | None = None
+) -> tuple[int | None, list[str], FakeChild]:
+    from app.eval import until_done as u
+
+    log_path = tmp_path / "run.log"
+    log_path.write_text("")
+    child = FakeChild(log_path, child_every, checks)
+    clock = {"t": datetime(2026, 12, 5, 16, 22, tzinfo=UTC)}
+
+    def sleep(seconds: float) -> None:
+        clock["t"] += timedelta(seconds=seconds)
+        if pause_at is not None and child.seen == pause_at:
+            clock["t"] += timedelta(hours=40)  # the laptop sleeps; the VM is paused
+        child.tick()
+
+    code = u.supervise(child, log_path, None, now=lambda: clock["t"], sleep=sleep)
+    return code, log_path.read_text().splitlines(), child
+
+
+def test_a_round_that_writes_is_left_alone_across_a_long_vm_pause(tmp_path: Path) -> None:
+    code, lines, child = run_round(tmp_path, child_every=2, checks=40, pause_at=10)
+    assert code == 0 and not child.stopped
+    beats = [line for line in lines if "heartbeat: round running" in line]
+    assert beats, "an hourly heartbeat while the round runs"
+    # The first heartbeat after the pause shows the wall-clock age, pause included.
+    assert any(int(b.split("running ")[1].split(" min")[0]) > 40 * 60 for b in beats)
+    assert not any("stalled" in line for line in lines)
+
+
+def test_a_silent_round_is_stopped_after_thirty_awake_minutes(tmp_path: Path) -> None:
+    from app.eval import until_done as u
+
+    code, lines, child = run_round(tmp_path, child_every=None, checks=None, pause_at=2)
+    assert code is None and child.stopped
+    assert child.seen == u.STALL_CHECKS  # the 40 h pause didn't count: awake checks did
+    assert any("stalled: no output for 30 min of awake time" in line for line in lines)
+
+
+def test_a_round_that_only_writes_its_output_file_is_not_stalled(tmp_path: Path) -> None:
+    """A judge logging at WARNING writes no log lines, only its output file."""
+    from app.eval import until_done as u
+
+    log_path, out = tmp_path / "run.log", tmp_path / "judge.jsonl"
+    log_path.write_text("")
+    child = FakeChild(out, every=2, checks=u.STALL_CHECKS * 3)  # writes to the output file
+    clock = {"t": datetime(2026, 12, 8, 6, 0, tzinfo=UTC)}
+
+    def sleep(seconds: float) -> None:
+        clock["t"] += timedelta(seconds=seconds)
+        child.tick()
+
+    assert u.supervise(child, log_path, out, now=lambda: clock["t"], sleep=sleep) == 0
+    assert not child.stopped

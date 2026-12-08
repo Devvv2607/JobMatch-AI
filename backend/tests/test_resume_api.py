@@ -6,6 +6,7 @@ that never carry resume text. The LLM is scripted or absent: no network."""
 import asyncio
 import logging
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,23 @@ class FakePool:
 
     async def enqueue_job(self, name: str, *args: Any, _job_id: str) -> None:
         self.jobs.append((name, *args, _job_id))
+
+
+@pytest.fixture(autouse=True)
+def local_model(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, bool]]:
+    """A local model "answers" unless a test says otherwise (the probe is faked; the
+    guard around it is real)."""
+    from app.resume import local
+
+    state = {"up": True}
+
+    async def probe(*_: Any) -> bool:
+        return state["up"]
+
+    local.reset()
+    monkeypatch.setattr(local, "_probe", probe)
+    yield state
+    local.reset()
 
 
 @pytest.fixture
@@ -110,6 +128,86 @@ async def parsed(
 
 
 # ----------------------------------------------------------------- consent and upload
+
+
+async def test_this_server_only_is_not_available_without_a_local_model(
+    client: httpx.AsyncClient, pool: FakePool, local_model: dict[str, bool]
+) -> None:
+    from app.resume import local
+
+    local_model["up"] = False
+    local.reset()
+    auth, uid = await user(client)
+    options = await client.get("/api/v1/resumes/options", headers=auth)
+    assert options.json() == {"local_available": False}
+    refused = await client.put(
+        "/api/v1/me/settings",
+        json={"parse_provider": "local", "delete_original_after_parse": False},
+        headers=auth,
+    )
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "local_unavailable"
+    assert refused.json()["error"]["message"] == "Not available on this setup yet."
+    # Groq still works, and "local" after needs_choice is refused the same way.
+    await choose(client, auth)
+    from app.resume import rules as resume_rules
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(resume_rules, "candidate_name", lambda *_: None)
+        status = await parsed(client, auth, uid, llm_factory=lambda *_: (object(), ""))
+    assert status["status"] == "needs_choice"
+    url = f"/api/v1/resumes/{status['resume_id']}/continue"
+    refused = await client.post(url, json={"choice": "local"}, headers=auth)
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "local_unavailable"
+
+
+async def test_a_saved_local_choice_can_still_change_other_settings(
+    client: httpx.AsyncClient, local_model: dict[str, bool]
+) -> None:
+    from app.resume import local
+
+    auth, _ = await user(client)
+    await choose(client, auth, "local")
+    local_model["up"] = False
+    local.reset()
+    kept = await client.put(
+        "/api/v1/me/settings",
+        json={"parse_provider": "local", "delete_original_after_parse": True},
+        headers=auth,
+    )
+    assert kept.status_code == 200
+    # ...but an upload with it is refused, not parsed with rules only.
+    refused = await upload(client, auth)
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "local_unavailable"
+
+
+async def test_try_again_on_this_server_is_refused_once_the_local_model_is_gone(
+    client: httpx.AsyncClient,
+    pool: FakePool,
+    monkeypatch: pytest.MonkeyPatch,
+    local_model: dict[str, bool],
+) -> None:
+    from app.resume import local
+
+    auth, uid = await user(client)
+    await choose(client, auth, "local")
+
+    async def hang(*_: Any, **__: Any) -> None:
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(get_settings(), "resume_parse_timeout_local_seconds", 0.2)
+    monkeypatch.setattr(resume_pipeline, "run", hang)
+    status = await parsed(client, auth, uid)
+    local_model["up"] = False
+    local.reset()
+    url = f"/api/v1/resumes/{status['resume_id']}/retry"
+    refused = await client.post(url, json={}, headers=auth)
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "local_unavailable"
+    # Switching to Groq still works.
+    switched = await client.post(url, json={"switch_to_groq": True}, headers=auth)
+    assert switched.status_code == 200 and switched.json()["provider"] == "groq"
 
 
 async def test_settings_start_empty_and_round_trip(client: httpx.AsyncClient) -> None:

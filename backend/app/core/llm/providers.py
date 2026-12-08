@@ -67,6 +67,22 @@ class OpenAICompatProvider:
                 detail=type(exc).__name__,
             ) from exc
 
+        if response.status_code == 400 and (failed := _failed_generation(response)) is not None:
+            # Groq's JSON mode refuses output that isn't valid JSON with a 400 and returns
+            # the model's text: hand it back as an answer, so the client's repair step
+            # sees invalid output (as from any provider) instead of an outage. Groq gives
+            # no token counts with it. An empty text, or a message about the token limit,
+            # is a cut-off answer (5c-3: gpt-oss can spend max_tokens reasoning and write
+            # nothing), so it is marked truncated and retried with more tokens rather
+            # than "repaired" at the same limit.
+            text, message = failed
+            cut = not text.strip() or _TOKEN_LIMIT.search(message) is not None
+            return Completion(
+                text=text,
+                prompt_tokens=0,
+                completion_tokens=0,
+                finish_reason="length" if cut else "json_invalid",
+            )
         if response.status_code != 200:
             detail, delay = _error_detail(response)
             retry_after = _retry_after(response)
@@ -107,6 +123,26 @@ class OpenAICompatProvider:
             completion_tokens=int(usage.get("completion_tokens") or 0),
             finish_reason=str(data["choices"][0].get("finish_reason") or ""),
         )
+
+
+_TOKEN_LIMIT = re.compile(r"max[_ a-z]*tokens|token limit|length", re.IGNORECASE)
+
+
+def _failed_generation(response: httpx.Response) -> tuple[str, str] | None:
+    """(the model's output, the error message) from Groq's `json_validate_failed` error,
+    else None."""
+    try:
+        error = response.json().get("error")
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(error, dict) or error.get("code") != "json_validate_failed":
+        return None
+    failed = error.get("failed_generation")
+    message = error.get("message")
+    return (
+        failed if isinstance(failed, str) else "",
+        message if isinstance(message, str) else "",
+    )
 
 
 def _retry_after(response: httpx.Response) -> float | None:

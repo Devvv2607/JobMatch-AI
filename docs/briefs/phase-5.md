@@ -320,6 +320,18 @@ From the Phase 4 PR (#6) description, as written there:
   against +personalisation (no rerank), **not against keyword**.
 - B0's write-up uses these labels.
 
+**Added 2026-12-05 and 2026-12-08 (owner), from 5c-3:**
+- 5c-3 found that `field` strongly changes profile-mode rankings (top-10 overlap 0–1 of
+  10 in the pilot). Groq's parse set a field on 3 profiles that have none; with that field
+  removed, the same profiles overlapped 9–10 of 10. Measured with
+  `python -m app.eval.resume_downstream search` on p01, p05, p08; rankings in the gitignored
+  `eval/synthetic_resumes/downstream/`. 5c-3 report: [`docs/bench/resume-downstream-2026-12-08.md`](../bench/resume-downstream-2026-12-08.md). On all 25 profiles (LLM-judged, Gemini), profile mode, the Groq-parsed profile scores −0.092 NDCG@10 [−0.171, −0.018] against the same profile without its field.
+- **B0 should test `field` as a lever:** how the field's search text enters the profile
+  query, and whether setting it helps or hurts profile mode, judged the same way.
+- **Backlog, decide in 5b:** the parsers infer one level from years (intern+junior
+  becomes intern), while users often want a range. Consider suggesting the adjacent level
+  too.
+
 **How B0 fits the plan above** (my reading; correct me if wrong):
 - **The diagnosis comes first and needs no new judging.** It works from the existing
   final labels and the rankings already in `runs.jsonl`: where the first relevant job
