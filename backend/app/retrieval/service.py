@@ -54,7 +54,15 @@ from app.retrieval.schemas import (
     SearchResult,
     StageRanks,
 )
-from app.retrieval.scoring import JobFacts, RuleFlag, Weights, explain, final_score, rrf
+from app.retrieval.scoring import (
+    JobFacts,
+    RuleFlag,
+    Weights,
+    explain,
+    field_in_title,
+    final_score,
+    rrf,
+)
 from app.retrieval.vector import vector_search
 
 logger = logging.getLogger(__name__)
@@ -397,7 +405,7 @@ async def search(
     re-score without the rerank component."""
     profile = profile or rerank_profile(settings, "interactive")
     timer = Timer()
-    query = request.query_text()
+    query = request.query_text(settings.search_field_mode)
     rules: list[Rule] = list(request.rules)
     where = allowed(rules)
     join = needs_company(rules)
@@ -455,6 +463,15 @@ async def search(
 
     with timer.stage("rescore"):
         w = weights(settings)
+        # "boost" field mode, profile mode only: a job whose title has a field word.
+        boost_field = (
+            request.profile.field
+            if settings.search_field_mode == "boost"
+            and request.query is None
+            and request.profile is not None
+            else None
+        )
+        field_bonus = settings.search_field_boost if boost_field is not None else 0.0
         scored: list[tuple[float, float, SearchResult]] = []
         for (job_id, rrf_score), logit in zip(candidates, logits, strict=True):
             loaded = jobs[job_id]
@@ -462,6 +479,8 @@ async def search(
                 request.profile, loaded.facts, logit, flags_for(rule_results.get(job_id, []))
             )
             final = final_score(components, w)
+            if field_bonus and field_in_title(boost_field, loaded.summary.title):
+                final += field_bonus
             result = SearchResult(
                 rank=0,
                 job=loaded.summary,

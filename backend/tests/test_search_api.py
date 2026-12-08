@@ -664,3 +664,42 @@ async def test_a_field_choice_needs_text_for_other(
         client, auth, profile={"field": {"id": "other", "other": "  Pastry   chef "}}, limit=1
     )
     assert body["query"] == "Pastry chef"
+
+
+async def test_boost_field_mode_searches_the_skills_and_lifts_field_titles(
+    client: httpx.AsyncClient,
+    auth: dict[str, str],
+    engine: SearchEngine,
+    pool: dict[str, uuid.UUID],
+    settings_override: Callable[..., None],
+) -> None:
+    # 5b B0 variant F3: the skills are the query; a field word in the title adds the boost.
+    settings_override(search_field_mode="boost", search_field_boost=0.5)
+    profile = {"field": {"id": "backend"}, "skills": ["Python"]}
+    body = await post_search(client, auth, profile=profile, limit=5)
+    assert body["query"] == "Python"
+    by_id = {r["job"]["id"]: r for r in body["results"]}
+    backend = by_id[str(pool["python"])]  # "Python Backend Engineer"
+    assert body["results"][0]["job"]["id"] == str(pool["python"])
+    assert backend["scores"]["final"] > 1.0  # a weighted mean is at most 1: the boost is on
+    assert all(r["scores"]["final"] <= 1.0 for r in body["results"] if r is not backend)
+
+    # A typed query (query mode) is never boosted.
+    body = await post_search(client, auth, query="python", profile=profile, limit=5)
+    assert body["query"] == "python"
+    assert all(r["scores"]["final"] <= 1.0 for r in body["results"])
+
+
+async def test_combine_field_mode_searches_field_words_and_skills(
+    client: httpx.AsyncClient,
+    auth: dict[str, str],
+    engine: SearchEngine,
+    pool: dict[str, uuid.UUID],
+    settings_override: Callable[..., None],
+) -> None:
+    settings_override(search_field_mode="combine")
+    body = await post_search(
+        client, auth, profile={"field": {"id": "backend"}, "skills": ["Python"]}, limit=3
+    )
+    assert body["query"] == "backend engineer Python"
+    assert all(r["scores"]["final"] <= 1.0 for r in body["results"])

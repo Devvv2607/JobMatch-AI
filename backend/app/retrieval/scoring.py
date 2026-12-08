@@ -11,6 +11,7 @@ traced to a column. The optional LLM sentence is given this object and nothing e
 """
 
 import math
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -72,6 +73,28 @@ FIELD_SEARCH_TEXT: dict[str, str] = {
     "full_stack": "full stack engineer",
     "product_analyst": "product analyst",
 }
+
+
+# Title words that show a posting is in a field, for the "boost" field mode (5b B0).
+# Whole words or phrases, case-insensitive; a field chosen as "other" boosts nothing.
+FIELD_TITLE_PATTERNS: dict[str, re.Pattern[str]] = {
+    "ml_ai": re.compile(
+        r"\b(machine learning|ml|ai|artificial intelligence|deep learning|nlp|"
+        r"computer vision|llm|genai)\b",
+        re.IGNORECASE,
+    ),
+    "data": re.compile(r"\bdata\b", re.IGNORECASE),
+    "backend": re.compile(r"\b(back[- ]?end|server[- ]side)\b", re.IGNORECASE),
+    "full_stack": re.compile(r"\bfull[- ]?stack\b", re.IGNORECASE),
+    "product_analyst": re.compile(r"\bproduct analy(st|tics)\b", re.IGNORECASE),
+}
+
+
+def field_in_title(field: "FieldChoice | None", title: str) -> bool:
+    """True when the job title has a word of the profile's field (never for "other")."""
+    if field is None or field.id not in FIELD_TITLE_PATTERNS:
+        return False
+    return FIELD_TITLE_PATTERNS[field.id].search(title) is not None
 
 
 class FieldChoice(BaseModel):

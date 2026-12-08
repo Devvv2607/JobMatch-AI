@@ -40,16 +40,24 @@ class SearchRequest(BaseModel):
     def has_search_terms(self) -> bool:
         return bool(self.query_text())
 
-    def query_text(self) -> str:
-        """The text both retrievers and the reranker read: the query; else the profile's
-        field; else its skills."""
+    def query_text(self, field_mode: str = "replace") -> str:
+        """The text both retrievers and the reranker read: the query; else, from the
+        profile, by `field_mode` (Settings.search_field_mode):
+        - "replace": the field's words if there is a field, else the skills;
+        - "combine": the field's words, then the skills;
+        - "boost": the skills (the field boosts the score instead), else the field's words.
+        """
         if self.query:
             return self.query
         if self.profile is None:
             return ""
-        if self.profile.field is not None:
-            return self.profile.field.search_text()
-        return " ".join(self.profile.canonical_skills().values())
+        field = self.profile.field.search_text() if self.profile.field is not None else ""
+        skills = " ".join(self.profile.canonical_skills().values())
+        if field_mode == "combine":
+            return " ".join(t for t in (field, skills) if t)
+        if field_mode == "boost":
+            return skills or field
+        return field or skills
 
 
 # The card shows the description with "Show full description"; past this it is cut, and
