@@ -19,6 +19,8 @@ Waits are short polls against the wall clock (wait_until), never one long sleep:
 VM and time.sleep counts the VM's monotonic clock, which stops while paused. After a
 wake the wall clock is right again, so the next poll (at most POLL seconds of awake time
 later) sees the resume time has passed. An hourly heartbeat line shows the wait is alive.
+Rounds are watched the same way (supervise): an hourly heartbeat while one runs, and a
+round with no output for 30 minutes of awake time is stopped and retried.
 When done (or giving up) it logs why and idles rather than exiting, because the
 containers run with restart policy unless-stopped (so they survive a Docker Desktop
 restart) and an exit would just restart them. Before each round it checks that the
@@ -36,6 +38,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Protocol
 
 from app.eval.quota import next_reset
 
@@ -44,6 +47,8 @@ FAILURE_RETRY = 600
 MAX_CRASHES = 5
 POLL = 300  # seconds between wall-clock checks while waiting
 HEARTBEAT = 3600  # a "still waiting" log line this often
+CHECK = 300  # seconds between checks on a running round
+STALL_CHECKS = 6  # checks in a row with no new log output: the round is stuck
 
 
 def utc_now() -> datetime:
@@ -117,6 +122,71 @@ def wait_until(
         sleep(min(POLL, max(1.0, (resume_at - t).total_seconds())))
 
 
+class Child(Protocol):
+    def poll(self) -> int | None: ...
+    def terminate(self) -> None: ...
+    def kill(self) -> None: ...
+    def wait(self, timeout: float | None = None) -> int: ...
+
+
+def lines(path: Path | None) -> int:
+    if path is None or not path.exists():
+        return 0
+    with path.open("rb") as f:
+        return sum(1 for _ in f)
+
+
+def supervise(
+    proc: Child,
+    log_path: Path,
+    out: Path | None,
+    *,
+    now: Callable[[], datetime] = utc_now,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """Wait for one round, checking every CHECK seconds (2026-12-08: a resume round ran
+    from 12-05 16:22 to 12-07 18:53 with no log line, so a stall and laptop sleep looked
+    the same). Logs a heartbeat every HEARTBEAT seconds of wall clock, with the round's
+    age and the output file's new lines. A round whose log hasn't grown for STALL_CHECKS
+    checks in a row is stopped: checks only happen while the VM runs, so that is awake
+    time, and a laptop sleep never counts as a stall. Returns the exit code (-1 if
+    stopped); the next round resumes where the output file ends."""
+    started = last_beat = now()
+    first = lines(out)
+    size = log_path.stat().st_size
+    quiet = 0
+    while (code := proc.poll()) is None:
+        sleep(CHECK)
+        if (code := proc.poll()) is not None:
+            return code
+        t = now()
+        grown = log_path.stat().st_size
+        quiet = 0 if grown != size else quiet + 1
+        size = grown
+        if (t - last_beat).total_seconds() >= HEARTBEAT:
+            log(
+                log_path,
+                f"heartbeat: round running {(t - started).total_seconds() / 60:.0f} min, "
+                f"{lines(out) - first} new output lines",
+            )
+            last_beat = t
+            size = log_path.stat().st_size
+        if quiet >= STALL_CHECKS:
+            log(
+                log_path,
+                f"stalled: no output for {STALL_CHECKS * CHECK // 60} min of awake time; "
+                "stopping the round",
+            )
+            proc.terminate()
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            return -1
+    return code
+
+
 def idle(log_path: Path, why: str) -> None:
     """Stay up without working: with restart policy unless-stopped, an exit would only
     restart the container and repeat the round. Stop it with `docker stop`."""
@@ -158,9 +228,10 @@ def main(argv: list[str] | None = None) -> int:
         # round's part is read back to decide what to do next.
         start = log_path.stat().st_size
         with log_path.open("ab") as f:
-            result = subprocess.run(  # noqa: S603 - our own interpreter and module
-                command, stdout=f, stderr=subprocess.STDOUT, check=False
+            proc = subprocess.Popen(  # noqa: S603 - our own interpreter and module
+                command, stdout=f, stderr=subprocess.STDOUT
             )
+            returncode = supervise(proc, log_path, out)
         with log_path.open("rb") as f:
             f.seek(start)
             output = f.read().decode("utf-8", errors="replace")
@@ -168,16 +239,22 @@ def main(argv: list[str] | None = None) -> int:
         what, wait = decide(output, ended)
         if what == "done":
             idle(log_path, "done: nothing left")
-        crashes = crashes + 1 if what in ("unexpected end", "consecutive failures") else 0
+        if returncode == -1:
+            what, wait = "stalled round", FAILURE_RETRY
+        crashes = (
+            crashes + 1
+            if what in ("unexpected end", "consecutive failures", "stalled round")
+            else 0
+        )
         if crashes >= MAX_CRASHES:
             idle(
                 log_path,
-                f"giving up after {crashes} failed rounds in a row (exit {result.returncode})",
+                f"giving up after {crashes} failed rounds in a row (exit {returncode})",
             )
         resume_at = ended + timedelta(seconds=wait)
         log(
             log_path,
-            f"{what} (exit {result.returncode}); waiting {wait / 60:.0f} min, until "
+            f"{what} (exit {returncode}); waiting {wait / 60:.0f} min, until "
             f"{resume_at.isoformat(timespec='seconds')} (polling every {POLL // 60} min)",
         )
         wait_until(resume_at, log_path)
