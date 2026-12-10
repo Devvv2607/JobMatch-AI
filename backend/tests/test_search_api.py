@@ -20,7 +20,8 @@ from app.main import app
 from app.retrieval.bm25 import Bm25Holder, rebuild
 from app.retrieval.filters import allowed_ids
 from app.retrieval.rules import WorkEligibility
-from app.retrieval.service import SearchEngine
+from app.retrieval.scoring import Components, final_score
+from app.retrieval.service import SearchEngine, weights
 from tests.helpers import bearer, register
 from tests.search_helpers import BagEmbedder, OverlapReranker, add_company, add_job
 from tests.test_llm_client import MemoryCache, StubProvider
@@ -111,6 +112,11 @@ def _clear_llm_override() -> Iterator[None]:
 
 def sentence(text: str) -> Completion:
     return Completion(text=f'{{"sentence": "{text}"}}', prompt_tokens=10, completion_tokens=10)
+
+
+def mean_of(result: dict[str, Any]) -> float:
+    """The weighted mean of a result's components: its final score before any field boost."""
+    return final_score(Components(**result["scores"]["components"]), weights(get_settings()))
 
 
 async def post_search(
@@ -678,16 +684,17 @@ async def test_boost_field_mode_searches_the_skills_and_lifts_field_titles(
     profile = {"field": {"id": "backend"}, "skills": ["Python"]}
     body = await post_search(client, auth, profile=profile, limit=5)
     assert body["query"] == "Python"
-    by_id = {r["job"]["id"]: r for r in body["results"]}
-    backend = by_id[str(pool["python"])]  # "Python Backend Engineer"
     assert body["results"][0]["job"]["id"] == str(pool["python"])
-    assert backend["scores"]["final"] > 1.0  # a weighted mean is at most 1: the boost is on
-    assert all(r["scores"]["final"] <= 1.0 for r in body["results"] if r is not backend)
+    # The bonus is the final score minus the weighted mean of the job's own components;
+    # only "Python Backend Engineer" has a field word in its title.
+    bonus = {r["job"]["id"]: round(r["scores"]["final"] - mean_of(r), 4) for r in body["results"]}
+    assert bonus[str(pool["python"])] == 0.5
+    assert all(b == 0 for job, b in bonus.items() if job != str(pool["python"]))
 
     # A typed query (query mode) is never boosted.
     body = await post_search(client, auth, query="python", profile=profile, limit=5)
     assert body["query"] == "python"
-    assert all(r["scores"]["final"] <= 1.0 for r in body["results"])
+    assert all(round(r["scores"]["final"] - mean_of(r), 4) == 0 for r in body["results"])
 
 
 async def test_combine_field_mode_searches_field_words_and_skills(
@@ -702,7 +709,7 @@ async def test_combine_field_mode_searches_field_words_and_skills(
         client, auth, profile={"field": {"id": "backend"}, "skills": ["Python"]}, limit=3
     )
     assert body["query"] == "backend engineer Python"
-    assert all(r["scores"]["final"] <= 1.0 for r in body["results"])
+    assert all(round(r["scores"]["final"] - mean_of(r), 4) == 0 for r in body["results"])
 
 
 async def test_boost_fused_field_mode_reorders_the_fused_list_in_profile_mode_only(
