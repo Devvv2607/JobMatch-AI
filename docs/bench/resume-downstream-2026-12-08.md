@@ -6,6 +6,7 @@
 - **Searches:** frozen snapshot 2026-11-25, production interactive rerank (10@128), top 30.
   - **Query mode:** the profile's query plus the profile.
   - **Profile mode:** the profile alone, so the retrievers read its skills and field.
+  - Since 5b B0 (2026-12-10) the default `search_field_mode` is `skills`; these numbers were made with the earlier behaviour, so reproducing them needs `SEARCH_FIELD_MODE=replace` (`docs/bench/field-variants-2026-12-10.md`).
 - **Profiles compared:**
   - **true:** the eval profile as written.
   - **parsed:** product behaviour. The parse's suggestions are all accepted through the real `apply_confirmation`, on top of the true query, dealbreakers and location preferences, with skills, years, level and field cleared first.

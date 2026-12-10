@@ -7,13 +7,16 @@ from pydantic import ValidationError
 
 from app.retrieval.schemas import SearchRequest
 from app.retrieval.scoring import (
+    FIELD_SEARCH_TEXT,
     Components,
+    FieldChoice,
     JobFacts,
     Preferences,
     SearchProfile,
     Weights,
     experience_fit,
     explain,
+    field_in_title,
     final_score,
     preference_matches,
     preference_score,
@@ -140,3 +143,59 @@ def test_unknown_rule_kinds_and_countries_are_rejected() -> None:
         SearchRequest.model_validate(
             {"query": "x", "rules": [{"kind": "work_eligibility", "country": "Atlantis"}]}
         )
+
+
+def test_field_mode_decides_what_a_profile_only_search_reads() -> None:
+    # 5b B0: "skills" (the default since B0) keeps the field out of the query; "replace"
+    # (before 5b) searched the field's words instead of the skills.
+    profile = SearchProfile(field=FieldChoice(id="backend"), skills=["postgres", "Python"])
+    request = SearchRequest(profile=profile)
+    assert request.query_text() == "PostgreSQL Python"
+    assert request.query_text("skills") == "PostgreSQL Python"
+    assert request.query_text("replace") == "backend engineer"
+    assert request.query_text("combine") == "backend engineer PostgreSQL Python"
+    assert request.query_text("boost") == "PostgreSQL Python"
+    # Without skills, "boost" still has the field's words to search with.
+    field_only = SearchRequest(profile=SearchProfile(field=FieldChoice(id="data")))
+    assert field_only.query_text("boost") == FIELD_SEARCH_TEXT["data"]
+    assert field_only.query_text() == FIELD_SEARCH_TEXT["data"]
+    assert field_only.query_text("combine") == FIELD_SEARCH_TEXT["data"]
+    # Without a field every mode reads the skills.
+    skills_only = SearchRequest(profile=SearchProfile(skills=["Python"]))
+    modes = ("skills", "replace", "combine", "boost", "boost_fused")
+    assert {skills_only.query_text(m) for m in modes} == {"Python"}
+    # A typed query is never changed by the field.
+    typed = SearchRequest(query="rust developer", profile=profile)
+    assert {typed.query_text(m) for m in ("replace", "combine", "boost")} == {"rust developer"}
+
+
+@pytest.mark.parametrize(
+    ("field", "title", "hit"),
+    [
+        ("ml_ai", "Senior ML Engineer", True),
+        ("ml_ai", "Machine Learning Scientist", True),
+        ("ml_ai", "AI/ML Platform Lead", True),
+        ("ml_ai", "Email Marketing Manager", False),  # "ai" only as a whole word
+        ("data", "Big Data Engineer", True),
+        ("data", "Database Administrator", False),
+        ("backend", "Back-end Developer (Go)", True),
+        ("backend", "Backend Engineer", True),
+        ("backend", "Frontend Engineer", False),
+        ("full_stack", "Full Stack Developer", True),
+        ("full_stack", "Fullstack Engineer", True),
+        ("product_analyst", "Senior Product Analyst", True),
+        ("product_analyst", "Product Manager", False),
+    ],
+)
+def test_field_word_in_the_title(field: str, title: str, hit: bool) -> None:
+    assert field_in_title(FieldChoice.model_validate({"id": field}), title) is hit
+
+
+def test_other_or_no_field_never_matches_a_title() -> None:
+    assert not field_in_title(None, "Backend Engineer")
+    assert not field_in_title(FieldChoice(id="other", other="backend"), "Backend Engineer")
+
+
+def test_boost_fused_reads_the_skills_like_boost() -> None:
+    profile = SearchProfile(field=FieldChoice(id="backend"), skills=["Python"])
+    assert SearchRequest(profile=profile).query_text("boost_fused") == "Python"

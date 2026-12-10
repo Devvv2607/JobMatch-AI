@@ -54,7 +54,17 @@ from app.retrieval.schemas import (
     SearchResult,
     StageRanks,
 )
-from app.retrieval.scoring import JobFacts, RuleFlag, Weights, explain, final_score, rrf
+from app.retrieval.scoring import (
+    FIELD_TITLE_PATTERNS,
+    FieldChoice,
+    JobFacts,
+    RuleFlag,
+    Weights,
+    explain,
+    field_in_title,
+    final_score,
+    rrf,
+)
 from app.retrieval.vector import vector_search
 
 logger = logging.getLogger(__name__)
@@ -384,6 +394,30 @@ def stale_last[T: tuple[float, float, SearchResult]](
     return fresh + stale
 
 
+async def boost_fused(
+    session: AsyncSession,
+    fused: list[tuple[uuid.UUID, float]],
+    field: FieldChoice | None,
+    bonus: float,
+) -> list[tuple[uuid.UUID, float]]:
+    """The "boost_fused" field mode: fused scores scaled to [0, 1] by the top one, plus
+    `bonus` for a field word in the title, re-sorted (ties keep fused order). The scores
+    returned are the scaled, boosted ones."""
+    top = fused[0][1] or 1.0
+    titles = dict(
+        (
+            await session.execute(
+                select(Job.id, Job.title).where(Job.id.in_([job_id for job_id, _ in fused]))
+            )
+        ).all()
+    )
+    boosted = [
+        (job_id, score / top + (bonus if field_in_title(field, titles.get(job_id, "")) else 0.0))
+        for job_id, score in fused
+    ]
+    return sorted(boosted, key=lambda item: -item[1])
+
+
 async def search(
     session: AsyncSession,
     engine: SearchEngine,
@@ -397,7 +431,7 @@ async def search(
     re-score without the rerank component."""
     profile = profile or rerank_profile(settings, "interactive")
     timer = Timer()
-    query = request.query_text()
+    query = request.query_text(settings.search_field_mode)
     rules: list[Rule] = list(request.rules)
     where = allowed(rules)
     join = needs_company(rules)
@@ -428,6 +462,21 @@ async def search(
     vector_ids = [job_id for job_id, _ in vector_hits]
     with timer.stage("fuse"):
         fused = rrf([bm25_ids, vector_ids], settings.search_rrf_k)
+    boost_field = (
+        request.profile.field
+        if settings.search_field_mode in ("boost", "boost_fused")
+        and request.query is None
+        and request.profile is not None
+        else None
+    )
+    if boost_field is not None and boost_field.id not in FIELD_TITLE_PATTERNS:
+        boost_field = None  # "other": no title words to match, so nothing is boosted
+    field_bonus = settings.search_field_boost if boost_field is not None else 0.0
+    # Scores.rrf always reports the plain RRF score, also when "boost_fused" reorders.
+    rrf_of = dict(fused)
+    if field_bonus and settings.search_field_mode == "boost_fused" and fused:
+        with timer.stage("field_boost"):
+            fused = await boost_fused(session, fused, boost_field, field_bonus)
     bm25_rank = {job_id: i for i, job_id in enumerate(bm25_ids, start=1)}
     vector_rank = {job_id: i for i, job_id in enumerate(vector_ids, start=1)}
     fused_rank = {job_id: i for i, (job_id, _) in enumerate(fused, start=1)}
@@ -455,6 +504,7 @@ async def search(
 
     with timer.stage("rescore"):
         w = weights(settings)
+        # "boost" field modes, profile mode only: a job whose title has a field word.
         scored: list[tuple[float, float, SearchResult]] = []
         for (job_id, rrf_score), logit in zip(candidates, logits, strict=True):
             loaded = jobs[job_id]
@@ -462,13 +512,15 @@ async def search(
                 request.profile, loaded.facts, logit, flags_for(rule_results.get(job_id, []))
             )
             final = final_score(components, w)
+            if field_bonus and field_in_title(boost_field, loaded.summary.title):
+                final += field_bonus
             result = SearchResult(
                 rank=0,
                 job=loaded.summary,
                 scores=Scores(
                     final=round(final, 6),
                     rerank_logit=None if logit is None else round(logit, 4),
-                    rrf=round(rrf_score, 6),
+                    rrf=round(rrf_of.get(job_id, rrf_score), 6),
                     components=components,
                     ranks=StageRanks(
                         bm25=bm25_rank.get(job_id),
@@ -570,7 +622,11 @@ async def cached_search(
         return await search(session, engine, request, settings)
     index = await engine.bm25_index()
     version = index.version if index else "none"
-    digest = hashlib.sha256(f"{user_id}|{version}|{request.model_dump_json()}".encode()).hexdigest()
+    # The field mode changes what a profile-only search returns (5b B0), so it is keyed too.
+    field = f"{settings.search_field_mode}|{settings.search_field_boost}"
+    digest = hashlib.sha256(
+        f"{user_id}|{version}|{field}|{request.model_dump_json()}".encode()
+    ).hexdigest()
     key = f"{_CACHE_PREFIX}{user_id}:{digest}"
     try:
         hit = await redis.get(key)
