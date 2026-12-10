@@ -190,3 +190,8 @@ def test_field_word_in_the_title(field: str, title: str, hit: bool) -> None:
 def test_other_or_no_field_never_matches_a_title() -> None:
     assert not field_in_title(None, "Backend Engineer")
     assert not field_in_title(FieldChoice(id="other", other="backend"), "Backend Engineer")
+
+
+def test_boost_fused_reads_the_skills_like_boost() -> None:
+    profile = SearchProfile(field=FieldChoice(id="backend"), skills=["Python"])
+    assert SearchRequest(profile=profile).query_text("boost_fused") == "Python"

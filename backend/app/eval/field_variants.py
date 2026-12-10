@@ -12,7 +12,9 @@ interactive rerank (10@128):
 - F1: field, `search_field_mode="replace"` (production before 5b);
 - F2: field, "combine" (field words plus skills);
 - F3: field, "boost" (skills are the query; +`search_field_boost` for a field word in the
-  job title).
+  job title). The boost can only reorder the reranked head (the fused top 10);
+- F3b: field, "boost_fused" (as F3, and the same boost on the fused list, scaled to [0, 1],
+  before the head is cut, so field-titled jobs can enter the top 10). Owner, 2026-12-10.
 Both modes run. Query mode (the profile's typed query) must rank the same under every
 variant: the field never enters it. Profile mode is the experiment.
 
@@ -56,6 +58,7 @@ VARIANTS: dict[str, tuple[bool, str]] = {
     "F1": (True, "replace"),
     "F2": (True, "combine"),
     "F3": (True, "boost"),
+    "F3b": (True, "boost_fused"),
 }
 BASE = "F0"
 # Phase 4's keyword ranking in profile mode (BM25 over the skills), already judged@10:

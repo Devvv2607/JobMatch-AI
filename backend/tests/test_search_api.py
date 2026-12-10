@@ -703,3 +703,23 @@ async def test_combine_field_mode_searches_field_words_and_skills(
     )
     assert body["query"] == "backend engineer Python"
     assert all(r["scores"]["final"] <= 1.0 for r in body["results"])
+
+
+async def test_boost_fused_field_mode_reorders_the_fused_list_in_profile_mode_only(
+    client: httpx.AsyncClient,
+    auth: dict[str, str],
+    engine: SearchEngine,
+    pool: dict[str, uuid.UUID],
+    settings_override: Callable[..., None],
+) -> None:
+    # 5b B0 variant F3b: the boost also applies before the reranked head is cut.
+    settings_override(search_field_mode="boost_fused", search_field_boost=0.5)
+    profile = {"field": {"id": "backend"}, "skills": ["Python"]}
+    body = await post_search(client, auth, profile=profile, limit=5)
+    assert "field_boost" in body["timings_ms"]
+    backend = next(r for r in body["results"] if r["job"]["id"] == str(pool["python"]))
+    assert backend["scores"]["ranks"]["fused"] == 1  # the only "Backend" title
+    assert body["results"][0]["job"]["id"] == str(pool["python"])
+
+    body = await post_search(client, auth, query="python", profile=profile, limit=5)
+    assert "field_boost" not in body["timings_ms"]

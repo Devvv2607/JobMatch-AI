@@ -45,7 +45,8 @@ class SearchRequest(BaseModel):
         profile, by `field_mode` (Settings.search_field_mode):
         - "replace": the field's words if there is a field, else the skills;
         - "combine": the field's words, then the skills;
-        - "boost": the skills (the field boosts the score instead), else the field's words.
+        - "boost", "boost_fused": the skills (the field boosts the score instead), else
+          the field's words.
         """
         if self.query:
             return self.query
@@ -55,7 +56,7 @@ class SearchRequest(BaseModel):
         skills = " ".join(self.profile.canonical_skills().values())
         if field_mode == "combine":
             return " ".join(t for t in (field, skills) if t)
-        if field_mode == "boost":
+        if field_mode in ("boost", "boost_fused"):
             return skills or field
         return field or skills
 
