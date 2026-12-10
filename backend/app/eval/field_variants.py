@@ -345,6 +345,55 @@ def report() -> dict[str, Any]:
     return out
 
 
+def robustness(variants: tuple[str, ...] = ("F1", "F2")) -> dict[str, Any]:
+    """Brief step 7, as Phase 4 ran it: each variant minus F0 in profile mode, on the
+    120 blind pairs only (plan.json), under Groq and under Gemini, a grade counting only
+    if it was made from the same judge input as Gemini's final label (equal sha256).
+    Condensed lists, so a list is scored on the blind jobs it happens to contain:
+    coverage per variant is reported beside the numbers."""
+    from app.eval.report import label_sets
+
+    plan = json.loads((LABELS / "plan.json").read_text(encoding="utf-8"))
+    blind = set(plan["blind"])
+    final = label_sets(LABELS)["final"]
+    ref = final["gemini"]
+    judges = {
+        name: {
+            pid: r.label
+            for pid, r in final[name].items()
+            if pid in blind
+            and r.input_sha256 is not None
+            and pid in ref
+            and r.input_sha256 == ref[pid].input_sha256
+        }
+        for name in ("gemini", "groq")
+    }
+    prof = rankings("profile")
+    coverage = {
+        v: {
+            "blind_in_top10_mean": sum(
+                sum(1 for j in ids[:K] if pair_id(p, j) in blind) for p, ids in prof[v].items()
+            )
+            / len(prof[v]),
+            "profiles_with_no_blind_job_in_top30": sum(
+                1 for p, ids in prof[v].items() if not any(pair_id(p, j) in blind for j in ids)
+            ),
+        }
+        for v in (BASE, *variants)
+    }
+    return {
+        "blind_pairs": len(blind),
+        "hash_matched": {n: len(g) for n, g in judges.items()},
+        "coverage": coverage,
+        "comparisons": {
+            f"{name} (blind pairs)": {
+                f"{v} - {BASE}": compare(prof[v], prof[BASE], g, set()) for v in variants
+            }
+            for name, g in judges.items()
+        },
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m app.eval.field_variants")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -354,6 +403,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("build-pairs")
     r = sub.add_parser("report")
     r.add_argument("--out", type=Path)
+    rb = sub.add_parser("robustness")
+    rb.add_argument("--out", type=Path)
     args = ap.parse_args(argv)
     if args.cmd == "search":
         return asyncio.run(cmd_search(args.profiles))
@@ -363,7 +414,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "build-pairs":
         return asyncio.run(cmd_build_pairs())
-    result = report()
+    result = robustness() if args.cmd == "robustness" else report()
     text = json.dumps(result, indent=1)
     if args.out:
         args.out.write_text(text + "\n", encoding="utf-8")
