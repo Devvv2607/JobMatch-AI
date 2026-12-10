@@ -58,6 +58,8 @@ eval/snapshots/*/bm25/
 eval/labels/*/pairs*.jsonl
 eval/labels/*/human*.jsonl
 eval/labels/*/judge*.jsonl
+# Run logs of fills (until_done)
+eval/labels/*/*.log
 
 # Synthetic resumes, generated at run time (app/eval/synthetic_resumes.py); never committed.
 eval/synthetic_resumes/
