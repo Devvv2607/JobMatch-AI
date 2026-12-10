@@ -146,20 +146,24 @@ def test_unknown_rule_kinds_and_countries_are_rejected() -> None:
 
 
 def test_field_mode_decides_what_a_profile_only_search_reads() -> None:
-    # 5b B0: "replace" (before 5b) searches the field's words instead of the skills.
+    # 5b B0: "skills" (the default since B0) keeps the field out of the query; "replace"
+    # (before 5b) searched the field's words instead of the skills.
     profile = SearchProfile(field=FieldChoice(id="backend"), skills=["postgres", "Python"])
     request = SearchRequest(profile=profile)
-    assert request.query_text() == "backend engineer"
+    assert request.query_text() == "PostgreSQL Python"
+    assert request.query_text("skills") == "PostgreSQL Python"
     assert request.query_text("replace") == "backend engineer"
     assert request.query_text("combine") == "backend engineer PostgreSQL Python"
     assert request.query_text("boost") == "PostgreSQL Python"
     # Without skills, "boost" still has the field's words to search with.
     field_only = SearchRequest(profile=SearchProfile(field=FieldChoice(id="data")))
     assert field_only.query_text("boost") == FIELD_SEARCH_TEXT["data"]
+    assert field_only.query_text() == FIELD_SEARCH_TEXT["data"]
     assert field_only.query_text("combine") == FIELD_SEARCH_TEXT["data"]
     # Without a field every mode reads the skills.
     skills_only = SearchRequest(profile=SearchProfile(skills=["Python"]))
-    assert {skills_only.query_text(m) for m in ("replace", "combine", "boost")} == {"Python"}
+    modes = ("skills", "replace", "combine", "boost", "boost_fused")
+    assert {skills_only.query_text(m) for m in modes} == {"Python"}
     # A typed query is never changed by the field.
     typed = SearchRequest(query="rust developer", profile=profile)
     assert {typed.query_text(m) for m in ("replace", "combine", "boost")} == {"rust developer"}

@@ -40,9 +40,10 @@ class SearchRequest(BaseModel):
     def has_search_terms(self) -> bool:
         return bool(self.query_text())
 
-    def query_text(self, field_mode: str = "replace") -> str:
+    def query_text(self, field_mode: str = "skills") -> str:
         """The text both retrievers and the reranker read: the query; else, from the
         profile, by `field_mode` (Settings.search_field_mode):
+        - "skills" (default): the skills, else the field's words;
         - "replace": the field's words if there is a field, else the skills;
         - "combine": the field's words, then the skills;
         - "boost", "boost_fused": the skills (the field boosts the score instead), else
@@ -56,7 +57,7 @@ class SearchRequest(BaseModel):
         skills = " ".join(self.profile.canonical_skills().values())
         if field_mode == "combine":
             return " ".join(t for t in (field, skills) if t)
-        if field_mode in ("boost", "boost_fused"):
+        if field_mode in ("skills", "boost", "boost_fused"):
             return skills or field
         return field or skills
 

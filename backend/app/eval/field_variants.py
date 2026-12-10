@@ -48,6 +48,10 @@ FILL = EVAL_DIR / "labels" / "field-5b0"
 RUNS = FILL / "runs.jsonl"
 POSTED = FILL / "posted.json"
 JUDGE_OUT = "judge-v3.jsonl"
+# Groq on the full F0 and F2 lists (owner 2026-12-10): its own set, judged with Groq.
+GROQ_FILL = EVAL_DIR / "labels" / "field-5b0-groq"
+GROQ_OUT = "judge-groq-v3.jsonl"
+GROQ_VARIANTS = ("F0", "F2")
 K = 10
 LIMIT = 30
 RERANK = ("rerank_10_128", 10, 128)  # production's interactive setting (ADR 0003)
@@ -194,7 +198,19 @@ def pending() -> dict[str, Any]:
     return {"unjudged_pairs": len(missing), "per_variant": per, "ids": sorted(missing)}
 
 
-async def cmd_build_pairs() -> int:
+def groq_wanted() -> list[str]:
+    """The Groq check on the full lists (owner 2026-12-10, option b): every pair in the
+    F0 and F2 profile-mode top 10s that Groq has not judged yet (Phase 4's Groq labels
+    cover the blind pairs only)."""
+    from app.eval.report import grades_of, label_sets
+
+    have = set(grades_of(label_sets(LABELS)["final"]["groq"]))
+    prof = rankings("profile")
+    wanted = {pair_id(p, j) for v in GROQ_VARIANTS for p, ids in prof[v].items() for j in ids[:K]}
+    return sorted(wanted - have)
+
+
+async def cmd_build_pairs(groq: bool = False) -> int:
     """Writes eval/labels/field-5b0/pairs.jsonl: every unjudged job in a top 10, built from
     the snapshot exactly as Phase 4's fill built its pairs. Then the Gemini fill:
     `python -m app.eval.until_done --log ... -- --set field-5b0 --provider gemini
@@ -211,10 +227,11 @@ async def cmd_build_pairs() -> int:
     from app.eval.snapshot import load_snapshot, snapshot_engine
     from app.models import Company, Job
 
-    if (FILL / "pairs.jsonl").exists():
-        print(f"{FILL}/pairs.jsonl exists; not rewritten", file=sys.stderr)
+    folder, tag = (GROQ_FILL, "field-5b0-groq") if groq else (FILL, "field-5b0")
+    if (folder / "pairs.jsonl").exists():
+        print(f"{folder}/pairs.jsonl exists; not rewritten", file=sys.stderr)
         return 1
-    wanted = pending()["ids"]
+    wanted = groq_wanted() if groq else pending()["ids"]
     if not wanted:
         print("nothing to judge")
         return 0
@@ -247,13 +264,14 @@ async def cmd_build_pairs() -> int:
                 "source": facts[job].source,
                 "employment": facts[job].engagement,
                 "poster": facts[job].poster,
-                "pool": "field-5b0",
+                "pool": tag,
             },
         )
         for pid, job in split
     ]
-    write_jsonl(FILL / "pairs.jsonl", pairs)
-    print(f"wrote {len(pairs)} pairs to {FILL}/pairs.jsonl")
+    folder.mkdir(parents=True, exist_ok=True)
+    write_jsonl(folder / "pairs.jsonl", pairs)
+    print(f"wrote {len(pairs)} pairs to {folder}/pairs.jsonl")
     return 0
 
 
@@ -401,6 +419,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--profiles", nargs="*", default=[])
     sub.add_parser("pending")
     sub.add_parser("build-pairs")
+    sub.add_parser("build-groq-pairs")
     r = sub.add_parser("report")
     r.add_argument("--out", type=Path)
     rb = sub.add_parser("robustness")
@@ -414,6 +433,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "build-pairs":
         return asyncio.run(cmd_build_pairs())
+    if args.cmd == "build-groq-pairs":
+        return asyncio.run(cmd_build_pairs(groq=True))
     result = robustness() if args.cmd == "robustness" else report()
     text = json.dumps(result, indent=1)
     if args.out:

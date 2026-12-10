@@ -198,13 +198,15 @@ class Settings(BaseSettings):
     search_candidates: int = Field(default=100, ge=10, le=500)  # per retriever
     search_rrf_k: int = Field(default=60, ge=1)
     # How a profile's field shapes a profile-mode search (5b B0, owner 2026-12-08):
-    # "replace" (the field's words are the query, skills unused: the behaviour before 5b),
+    # "skills" (the default since 5b B0, owner 2026-12-10: the skills are the query; the
+    # field's words only when there are no skills), "replace" (the field's words are the
+    # query, skills unused: the behaviour before 5b, measured worse, kept for the eval),
     # "combine" (field words plus skills), "boost" (skills are the query; a job whose
     # title has a field word gets `search_field_boost` added to its score), "boost_fused"
     # (as "boost", plus the same boost on the fused list before the reranked head is cut:
     # fused scores scaled to [0, 1] by the top one, so field-titled jobs can enter the
     # head). Query mode (a typed query) is never affected.
-    search_field_mode: Literal["replace", "combine", "boost", "boost_fused"] = "replace"
+    search_field_mode: Literal["skills", "replace", "combine", "boost", "boost_fused"] = "skills"
     search_field_boost: float = Field(default=0.1, ge=0, le=1)
     search_hnsw_ef_search: int = Field(default=100, ge=10, le=1000)
     search_ruled_out_limit: int = Field(default=20, ge=0, le=100)

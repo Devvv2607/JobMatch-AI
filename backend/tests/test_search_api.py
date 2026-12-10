@@ -558,8 +558,8 @@ async def test_search_without_a_profile_uses_the_stored_one_and_its_dealbreakers
     assert put.status_code == 200, put.text
 
     body = await post_search(client, auth, limit=5)
-    # The field is what search reads when there is no query.
-    assert body["query"] == "backend engineer"
+    # The skills are what search reads when there is no query (5b B0: not the field).
+    assert body["query"] == "Python FastAPI"
     returned = {r["job"]["id"] for r in body["results"]}
     # The stored strict eligibility rule ruled out the US-only and the unknown job.
     assert str(pool["python_us"]) not in returned
@@ -573,7 +573,7 @@ async def test_search_without_a_profile_uses_the_stored_one_and_its_dealbreakers
     # Rules sent with the request replace the stored ones; the stored profile stays.
     body = await post_search(client, auth, limit=5, rules=[])
     assert body["ruled_out"] == []
-    assert body["query"] == "backend engineer"
+    assert body["query"] == "Python FastAPI"
 
 
 async def test_a_search_with_the_stored_profile_leaves_nothing_of_it_in_redis(
@@ -586,8 +586,8 @@ async def test_a_search_with_the_stored_profile_leaves_nothing_of_it_in_redis(
     stored = {
         **STORED,
         "profile": {
+            # No skills: the field's words are the query, so they pass through search.
             "field": {"id": "other", "other": "Quasarbyte tooling"},
-            "skills": ["Python", "FastAPI"],
             "years_experience": 7,
         },
     }
