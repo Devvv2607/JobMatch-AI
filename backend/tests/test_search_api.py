@@ -719,14 +719,31 @@ async def test_boost_fused_field_mode_reorders_the_fused_list_in_profile_mode_on
     pool: dict[str, uuid.UUID],
     settings_override: Callable[..., None],
 ) -> None:
-    # 5b B0 variant F3b: the boost also applies before the reranked head is cut.
-    settings_override(search_field_mode="boost_fused", search_field_boost=0.5)
-    profile = {"field": {"id": "backend"}, "skills": ["Python"]}
+    # 5b B0 variant F3b: the boost also applies before the reranked head is cut. A head of
+    # one job makes the cut matter: the skills ("Go") put the Go job first, so plain
+    # "boost" leaves "Python Backend Engineer" unreranked in the tail; "boost_fused" lifts
+    # it into the head (a +1.0 bonus on scores scaled to [0, 1] puts it first).
+    settings_override(search_field_mode="boost", search_field_boost=1.0, rerank_interactive_top=1)
+    profile = {"field": {"id": "backend"}, "skills": ["Go"]}
+    body = await post_search(client, auth, profile=profile, limit=5)
+    assert body["results"][0]["job"]["id"] == str(pool["go"])
+    backend = next(r for r in body["results"] if r["job"]["id"] == str(pool["python"]))
+    assert backend["scores"]["rerank_logit"] is None
+    plain_rrf = backend["scores"]["rrf"]
+
+    settings_override(search_field_mode="boost_fused")
     body = await post_search(client, auth, profile=profile, limit=5)
     assert "field_boost" in body["timings_ms"]
-    backend = next(r for r in body["results"] if r["job"]["id"] == str(pool["python"]))
-    assert backend["scores"]["ranks"]["fused"] == 1  # the only "Backend" title
-    assert body["results"][0]["job"]["id"] == str(pool["python"])
+    first = body["results"][0]
+    assert first["job"]["id"] == str(pool["python"])
+    assert first["scores"]["rerank_logit"] is not None
+    assert first["scores"]["ranks"]["fused"] == 1
+    assert first["scores"]["rrf"] == plain_rrf  # the plain RRF score, not the boosted one
 
-    body = await post_search(client, auth, query="python", profile=profile, limit=5)
+    # A typed query (query mode) and a field chosen as "other" are never boosted.
+    body = await post_search(client, auth, query="go", profile=profile, limit=5)
     assert "field_boost" not in body["timings_ms"]
+    other = {"field": {"id": "other", "other": "backend"}, "skills": ["Go"]}
+    body = await post_search(client, auth, profile=other, limit=5)
+    assert "field_boost" not in body["timings_ms"]
+    assert body["results"][0]["job"]["id"] == str(pool["go"])

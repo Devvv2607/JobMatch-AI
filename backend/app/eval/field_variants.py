@@ -72,7 +72,9 @@ SUBSETS = ("all pairs", "posted within 90 days")
 
 
 def rows() -> list[dict[str, Any]]:
-    return [json.loads(x) for x in RUNS.read_text().splitlines()] if RUNS.exists() else []
+    if not RUNS.exists():
+        return []
+    return [json.loads(x) for x in RUNS.read_text(encoding="utf-8").splitlines()]
 
 
 def phase4_runs() -> dict[tuple[str, str], list[str]]:
@@ -161,13 +163,20 @@ async def cmd_search(only: list[str]) -> int:
 def grades() -> dict[str, int]:
     """Phase 4's final Gemini labels, 5c-3's fill and this fill (same judge, rubric and
     input v3), each fill in its own set so Phase 4's committed set stays as it was."""
-    from app.eval.pairs import load_judge
+    from app.eval.pairs import load_judge, read_jsonl
     from app.eval.report import grades_of, label_sets
 
     out = grades_of(label_sets(LABELS)["final"]["gemini"])
     for folder in (*OTHER_FILLS, FILL):
-        if (folder / JUDGE_OUT).exists():
-            out.update(grades_of(load_judge(folder / JUDGE_OUT)))
+        judge, export = folder / JUDGE_OUT, folder / "export" / "judge_labels-v3.jsonl"
+        if judge.exists():
+            out.update(grades_of(load_judge(judge)))
+        elif export.exists():  # a fresh checkout: the judge file is gitignored
+            out.update({str(r["pair_id"]): int(str(r["grade"])) for r in read_jsonl(export)})
+        elif folder != FILL or (FILL / "pairs.jsonl").exists():
+            # Never score with a fill's labels silently missing (before this fill is
+            # built, `pending` runs without its labels, as it must).
+            raise FileNotFoundError(f"no labels in {folder}: {JUDGE_OUT} or its export")
     return out
 
 

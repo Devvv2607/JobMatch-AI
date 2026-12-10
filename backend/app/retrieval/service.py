@@ -55,6 +55,7 @@ from app.retrieval.schemas import (
     StageRanks,
 )
 from app.retrieval.scoring import (
+    FIELD_TITLE_PATTERNS,
     FieldChoice,
     JobFacts,
     RuleFlag,
@@ -468,7 +469,11 @@ async def search(
         and request.profile is not None
         else None
     )
+    if boost_field is not None and boost_field.id not in FIELD_TITLE_PATTERNS:
+        boost_field = None  # "other": no title words to match, so nothing is boosted
     field_bonus = settings.search_field_boost if boost_field is not None else 0.0
+    # Scores.rrf always reports the plain RRF score, also when "boost_fused" reorders.
+    rrf_of = dict(fused)
     if field_bonus and settings.search_field_mode == "boost_fused" and fused:
         with timer.stage("field_boost"):
             fused = await boost_fused(session, fused, boost_field, field_bonus)
@@ -515,7 +520,7 @@ async def search(
                 scores=Scores(
                     final=round(final, 6),
                     rerank_logit=None if logit is None else round(logit, 4),
-                    rrf=round(rrf_score, 6),
+                    rrf=round(rrf_of.get(job_id, rrf_score), 6),
                     components=components,
                     ranks=StageRanks(
                         bm25=bm25_rank.get(job_id),
@@ -617,7 +622,11 @@ async def cached_search(
         return await search(session, engine, request, settings)
     index = await engine.bm25_index()
     version = index.version if index else "none"
-    digest = hashlib.sha256(f"{user_id}|{version}|{request.model_dump_json()}".encode()).hexdigest()
+    # The field mode changes what a profile-only search returns (5b B0), so it is keyed too.
+    field = f"{settings.search_field_mode}|{settings.search_field_boost}"
+    digest = hashlib.sha256(
+        f"{user_id}|{version}|{field}|{request.model_dump_json()}".encode()
+    ).hexdigest()
     key = f"{_CACHE_PREFIX}{user_id}:{digest}"
     try:
         hit = await redis.get(key)

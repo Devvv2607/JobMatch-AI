@@ -17,7 +17,7 @@ NDCG@10 by −0.092 [−0.171, −0.018] (`docs/bench/resume-downstream-2026-12-
 - **Variants**, each eval profile with its own field (`EvalProfile.field`; the Phase 4
   profiles have none in `profile.field`), flag `search_field_mode`:
   - **F0**: no field (the Phase 4 profile-mode request: the skills are the query);
-  - **F1**: `replace`, the field's words replace the skills (**production today**);
+  - **F1**: `replace`, the field's words replace the skills (**production before 5b B0**);
   - **F2**: `combine`, field words plus skills as the query;
   - **F3**: `boost`, skills as the query, +0.1 on the final score when the job title has a
     field word (can only reorder the reranked top 10);
@@ -46,7 +46,7 @@ for **25 of 25** profiles (`query_mode_same_top30_as_F0`).
 
 | Comparison | All pairs | Posted ≤ 90 days | Top-10 overlap |
 |---|---|---|---|
-| F1 − F0 (production today) | **−0.155 [−0.263, −0.056]** | **−0.166 [−0.275, −0.066]** | 0.03 |
+| F1 − F0 (production before 5b B0) | **−0.155 [−0.263, −0.056]** | **−0.166 [−0.275, −0.066]** | 0.03 |
 | F2 − F0 (combine) | +0.044 [+0.001, +0.087] | +0.042 [−0.003, +0.087] | 0.60 |
 | F3 − F0 (boost) | +0.003 [−0.001, +0.009] | +0.004 [+0.000, +0.009] | 1.00 |
 | F3b − F0 (boost, fused) | +0.003 [−0.006, +0.012] | +0.003 [−0.005, +0.013] | 0.90 |
