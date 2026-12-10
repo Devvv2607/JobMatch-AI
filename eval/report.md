@@ -68,6 +68,12 @@ numbers are from the blocks and tables below.
    +0.021 [-0.033, +0.072], and the digest's 30@256 vs no rerank +0.002 [-0.054, +0.055],
    all no clear difference. How the profile is turned into a query is the first Phase 5
    diagnosis.
+   _Update, Phase 5b B0 (2026-12-10):_ these profiles have no field. Measured with each
+   profile's own field (`docs/bench/field-variants-2026-12-10.md`, LLM-judged (Gemini)),
+   searching with the field's words instead of the skills is worse than leaving the field
+   out (NDCG@10 −0.155 [−0.263, −0.056]), so production now leaves it out. Field words
+   plus skills is not yet confirmed by a second judge; the profile-mode finding above
+   stands.
 5. **Interactive rerank setting (ADR 0003): 10@128**, at 331 ms p95, which misses the
    300 ms target.
 6. **The judges agree substantially** (weighted kappa 0.72-0.79 between LLM judges, not

@@ -80,19 +80,67 @@ beats keyword with a paired 95% CI above 0.
 - **Production's field handling (F1) is worse than no field**, on both subsets, with
   CIs well below 0. Its top 10 shares 0.03 of F0's jobs on average: the field's few
   generic words ("backend engineer") replace the profile's skills. This matches 5c-3's
-  −0.092 with parsed fields and is a **production fix candidate**.
+  −0.092 with parsed fields. It was production's behaviour; the default is now F0
+  (decision below).
 - **F2 (combine) is the only variant that moves NDCG@10 up**: +0.044 [+0.001, +0.087] on
   all pairs, +0.042 [−0.003, +0.087] on the ≤90-day subset. Under the brief's
   non-inferiority rule (CI lower bound above −0.01) it passes on both subsets. Against
   keyword, its CI is above 0 on all pairs, but not on the ≤90-day subset. MRR rises; Recall@30 dips
   (−0.042 [−0.094, +0.007]), so F2 puts relevant jobs higher in a slightly narrower top 30.
 - **The boosts (F3, F3b) change almost nothing**: no clear change; not worse.
-- **Caveats**: one judge (Gemini); four variants compared with F0, so the F2 result is the
-  best of four and its "above 0" on all pairs is not Holm-corrected; the Groq robustness
-  check on the blind pairs (brief, step 7) has not run yet.
+- **Caveats**: one judge (Gemini) on the full lists; F2 is the **best of four variants
+  tested**, and its "above 0" on all pairs is not Holm-corrected. The robustness check
+  below cannot settle F2; a Groq judgment of the full lists is running.
 - **Drift check**: F0 re-run today against Phase 4's stored `profile:rerank_10_128`
   ranking: top-10 overlap 0.94, ΔNDCG@10 +0.008 [−0.000, +0.020] (all pairs), so the
   code changes since Phase 4 barely move this baseline.
+
+## Robustness (brief, step 7)
+
+As Phase 4 ran it: profile mode, the 120 blind pairs only (`plan.json`), a grade counted
+only if made from the same judge input as Gemini's final label (all 120 are, for both
+judges), condensed lists. No new judging: Phase 4's Groq labels (`openai/gpt-oss-120b`)
+cover the blind pairs. Raw: `field-variants-robustness-2026-12-10.json`
+(`python -m app.eval.field_variants robustness`).
+
+ΔNDCG@10 against F0, LLM-judged:
+
+| Comparison | Groq, blind pairs | Gemini, same blind pairs | Gemini, all pairs (above) |
+|---|---|---|---|
+| F1 − F0 | −0.371 [−0.540, −0.195] | −0.377 [−0.526, −0.224] | −0.155 [−0.263, −0.056] |
+| F2 − F0 | −0.106 [−0.193, −0.031] | −0.107 [−0.198, −0.031] | +0.044 [+0.001, +0.087] |
+
+**The blind sample cannot judge variants that move away from the pooled jobs.** The blind
+pairs were sampled from Phase 4's pool, which F0-like rankings built. With condensed
+lists, a variant that brings in new jobs is scored only on the few blind jobs it keeps:
+
+| Variant | Blind jobs in the top 10 (mean) | Profiles with no blind job in the top 30 |
+|---|---|---|
+| F0 | 1.40 | 2 of 25 |
+| F1 | 0.20 | 13 of 25 |
+| F2 | 1.12 | 4 of 25 |
+
+Groq and Gemini agree on the blind pairs almost exactly, and Gemini's own F2 result
+changes sign between the blind pairs and all pairs: the negative blind-pair number comes
+from the sample, not from a judge disagreeing. What the check does show:
+- **F1 is worse than F0 under both judges and on every view.**
+- **F2 is not shown non-inferior** to F0 by a second judge.
+
+## Decision (owner, 2026-12-10)
+
+- **The production default is now `skills` (F0): the field stays out of the query.** The
+  skills are what a profile-only search reads; the field's words are used only when a
+  profile has no skills. `replace` (F1) is kept only so this experiment can be re-run.
+- **F2 waits for Groq on the full lists**: every pair in the F0 and F2 profile-mode top
+  10s that Groq had not judged (309 pairs, set `field-5b0-groq`), judged with
+  `openai/gpt-oss-120b`, input v3, in a detached `until_done` run started 2026-12-10
+  (about 4 days at Groq's free-tier daily tokens). If Groq finds F2 non-inferior to F0 on
+  the full lists (CI lower bound above −0.01, both subsets), a follow-up PR switches the
+  default to `combine`.
+- **Profile mode stays under "claims we will not make"** (`docs/claims.md`). F2's result
+  may be stated only as: better than keyword on all pairs (LLM-judged (Gemini)), not shown
+  on postings from the last 90 days, the best of four variants tested, and not confirmed
+  by a second judge.
 
 ## Reproduce
 
