@@ -27,8 +27,9 @@ NDCG@10 by −0.092 [−0.171, −0.018] (`docs/bench/resume-downstream-2026-12-
 - **Pipeline**: production's interactive rerank 10@128 on the frozen snapshot 2026-11-25,
   both modes, top 30.
 - **Labels**: Phase 4's final labels, 5c-3's fill, and this fill: 47 new pairs (every
-  unjudged job in any variant's top 10), judged in one detached run on 2026-12-10, 48
-  Gemini requests, 0 failures. Judged@10 is 1.000 for every list.
+  unjudged job in any variant's top 10), judged in one detached run on 2026-12-10, all 47
+  labelled (`eval/labels/field-5b0/export/`; 48 Gemini requests per the run's gitignored
+  log `eval/labels/field-5b0/judge.log`). Judged@10 is 1.000 for every list.
 - **Scoring**: condensed lists, ideal ranking from every judged job for the profile
   (Phase 4's convention); paired bootstrap 95% CI, 10,000 resamples. Recall@30 counts
   judged-relevant jobs (grade ≥ 2) in the top 30.
@@ -82,12 +83,14 @@ beats keyword with a paired 95% CI above 0.
   generic words ("backend engineer") replace the profile's skills. This matches 5c-3's
   −0.092 with parsed fields. It was production's behaviour; the default is now F0
   (decision below).
-- **F2 (combine) is the only variant that moves NDCG@10 up**: +0.044 [+0.001, +0.087] on
-  all pairs, +0.042 [−0.003, +0.087] on the ≤90-day subset. Under the brief's
+- **F2 (combine) is the only variant with a sizeable NDCG@10 gain**; its CI excludes 0 on
+  all pairs only: +0.044 [+0.001, +0.087] on all pairs, +0.042 [−0.003, +0.087] on the
+  ≤90-day subset. Under the brief's
   non-inferiority rule (CI lower bound above −0.01) it passes on both subsets. Against
-  keyword, its CI is above 0 on all pairs, but not on the ≤90-day subset. MRR rises; Recall@30 dips
-  (−0.042 [−0.094, +0.007]), so F2 puts relevant jobs higher in a slightly narrower top 30.
-- **The boosts (F3, F3b) change almost nothing**: no clear change; not worse.
+  keyword, its CI is above 0 on all pairs, but not on the ≤90-day subset. MRR +0.138
+  [+0.021, +0.264]; Recall@30 −0.042 [−0.094, +0.007], no clear difference.
+- **The boosts (F3, F3b) change almost nothing**: +0.003 to +0.004, CIs at or barely above
+  0 (F3 on the ≤90-day subset: +0.004 [+0.000, +0.009]); negligible.
 - **Caveats**: one judge (Gemini) on the full lists; F2 is the **best of four variants
   tested**, and its "above 0" on all pairs is not Holm-corrected. The robustness check
   below cannot settle F2; a Groq judgment of the full lists is running.
@@ -123,7 +126,8 @@ lists, a variant that brings in new jobs is scored only on the few blind jobs it
 Groq and Gemini agree on the blind pairs almost exactly, and Gemini's own F2 result
 changes sign between the blind pairs and all pairs: the negative blind-pair number comes
 from the sample, not from a judge disagreeing. What the check does show:
-- **F1 is worse than F0 under both judges and on every view.**
+- **F1 is worse than F0 on NDCG@10 under both judges**, on the blind pairs and on all
+  pairs (its MRR CIs touch or include 0).
 - **F2 is not shown non-inferior** to F0 by a second judge.
 
 ## Decision (owner, 2026-12-10)
@@ -132,7 +136,8 @@ from the sample, not from a judge disagreeing. What the check does show:
   skills are what a profile-only search reads; the field's words are used only when a
   profile has no skills. `replace` (F1) is kept only so this experiment can be re-run.
 - **F2 waits for Groq on the full lists**: every pair in the F0 and F2 profile-mode top
-  10s that Groq had not judged (309 pairs, set `field-5b0-groq`), judged with
+  10s that Groq had not judged (309 pairs, counted by
+  `python -m app.eval.field_variants build-groq-pairs`; set `field-5b0-groq`), judged with
   `openai/gpt-oss-120b`, input v3, in a detached `until_done` run started 2026-12-10
   (about 4 days at Groq's free-tier daily tokens). If Groq finds F2 non-inferior to F0 on
   the full lists (CI lower bound above −0.01, both subsets), a follow-up PR switches the

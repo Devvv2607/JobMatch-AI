@@ -71,7 +71,7 @@ numbers are from the blocks and tables below.
    _Update, Phase 5b B0 (2026-12-10):_ these profiles have no field. Measured with each
    profile's own field (`docs/bench/field-variants-2026-12-10.md`, LLM-judged (Gemini)),
    searching with the field's words instead of the skills is worse than leaving the field
-   out (NDCG@10 −0.155 [−0.263, −0.056]), so production now leaves it out. Field words
+   out (profile mode, NDCG@10 −0.155 [−0.263, −0.056], all pairs), so production now leaves it out. Field words
    plus skills is not yet confirmed by a second judge; the profile-mode finding above
    stands.
 5. **Interactive rerank setting (ADR 0003): 10@128**, at 331 ms p95, which misses the

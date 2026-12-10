@@ -73,11 +73,12 @@ pairs, not as robust.
   Gemini's and the majority's do not. Backlogged as Phase 5 B0.
   B0 (2026-12-10, `docs/bench/field-variants-2026-12-10.md`): searching with the field's
   words instead of the skills (production until then) is worse than leaving the field out,
-  NDCG@10 −0.155 [−0.263, −0.056] (Gemini, all pairs), and worse under Groq on the blind
-  pairs; the default now leaves it out. Field words plus skills (F2) is +0.074 [+0.017,
-  +0.129] against keyword on all pairs (LLM-judged (Gemini)), not shown on postings from
-  the last 90 days (+0.052 [−0.005, +0.107]); it is the best of four variants tested, and
-  no second judge has confirmed it. Until Groq's full-list check agrees, no profile-mode
+  profile mode, NDCG@10 −0.155 [−0.263, −0.056] (LLM-judged (Gemini), all pairs), and worse
+  under Groq on the blind pairs; the default now leaves it out. Field words plus skills (F2)
+  is NDCG@10 +0.074 [+0.017, +0.129] against keyword in profile mode on all pairs
+  (LLM-judged (Gemini)), not shown on postings from the last 90 days (+0.052 [−0.005,
+  +0.107]); it is the best of four variants tested, not Holm-corrected, and no second judge
+  has confirmed it. Until Groq's full-list check agrees, no profile-mode
   claim is made.
 - **"Personalisation improves results."** In query mode it does not: +personalisation vs
   hybrid is NDCG@10 -0.040 [-0.100, +0.013] (no clear difference) and **MRR -0.159
