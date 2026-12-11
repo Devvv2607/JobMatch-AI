@@ -30,6 +30,14 @@ _PHONE = re.compile(r"(?<![\w.:/-])\+?\(?\d[\d ()-]{7,}\d(?![\w.:/-])")
 _STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
 
 
+# Credentials in a URL's query string (Adzuna sends app_id and app_key there; httpx logs
+# every request URL at INFO): the value is replaced, the parameter name kept.
+_QUERY_SECRET = re.compile(
+    r"(?i)([?&](?:app_key|app_id|api_key|apikey|key|token|access_token|auth|secret|"
+    r"client_secret|password|signature|sig)=)[^&#\s\"'\\]+"
+)
+
+
 def _phone(match: re.Match[str]) -> str:
     text = match.group()
     digits = sum(ch.isdigit() for ch in text)
@@ -40,6 +48,7 @@ def _phone(match: re.Match[str]) -> str:
 
 def redact(text: str) -> str:
     """Emails, tokens and phone numbers in `text` replaced by placeholders."""
+    text = _QUERY_SECRET.sub(r"\1[redacted]", text)
     text = _EMAIL.sub("[email]", text)
     text = _BEARER.sub(r"\1[token]", text)
     text = _API_KEY.sub("[token]", text)
@@ -49,6 +58,18 @@ def redact(text: str) -> str:
 
 def _redact_strings(line: str) -> str:
     return _STRING.sub(lambda m: redact(m.group()), line)
+
+
+class RedactingFilter(logging.Filter):
+    """Redacts the rendered message of every record it sees, before any formatter (also
+    one that is not ours). Defence in depth: JsonFormatter redacts the whole line too."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        cleaned = redact(message)
+        if cleaned != message:
+            record.msg, record.args = cleaned, None
+        return True
 
 
 class JsonFormatter(logging.Formatter):
@@ -71,6 +92,7 @@ class JsonFormatter(logging.Formatter):
 def configure_logging(level: str) -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter())
+    handler.addFilter(RedactingFilter())
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(level.upper())
@@ -80,3 +102,7 @@ def configure_logging(level: str) -> None:
         lib_logger = logging.getLogger(name)
         lib_logger.handlers = []
         lib_logger.propagate = True
+    # httpx and httpcore log every request URL at INFO, query string included (an Adzuna
+    # URL carries app_id and app_key): only their warnings and errors are kept.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
