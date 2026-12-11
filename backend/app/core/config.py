@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     trusted_proxy_count: int = Field(default=0, ge=0, le=5)
 
     llm_provider_order: str = "groq,gemini,ollama"
-    groq_api_key: str = ""
+    groq_api_key: str = Field(default="", repr=False)
     # Llama 3.x on Groq was shut down 2026-08-16 (deprecations page, checked 2026-11-24);
     # gpt-oss-120b is the production replacement Groq names.
     groq_model: str = "openai/gpt-oss-120b"
@@ -89,7 +89,7 @@ class Settings(BaseSettings):
     # reasoning_effort sent with GROQ_MODEL calls; empty = not sent.
     groq_reasoning_effort: str = ""
     groq_base_url: str = "https://api.groq.com/openai/v1"
-    gemini_api_key: str = ""
+    gemini_api_key: str = Field(default="", repr=False)
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     ollama_enabled: bool = False
@@ -158,8 +158,8 @@ class Settings(BaseSettings):
     ingest_stale_alert_hours: float = Field(default=26.0, gt=0)
     # Adzuna (free key). The free quota is shown only in the account: the monthly number
     # below is an assumption to be replaced by the account's figure.
-    adzuna_app_id: str = ""
-    adzuna_app_key: str = ""
+    adzuna_app_id: str = Field(default="", repr=False)
+    adzuna_app_key: str = Field(default="", repr=False)
     adzuna_queries: str = (
         "software engineer,backend developer,frontend developer,full stack developer,"
         "data engineer,data scientist,data analyst,machine learning engineer,"
